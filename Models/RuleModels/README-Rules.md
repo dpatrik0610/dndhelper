@@ -1,57 +1,20 @@
-# Rules API Guide
+# Rules API
 
-## Data shape
-- Rule snippet: `{ id, slug, title, category, summary, tags[], updatedAt?, source? }`
-- Rule detail adds: `body[], sources[], examples[], references[], relatedRuleSlugs[]`
-- Categories are documents in `RuleCategories`: `{ id, slug, name, description?, order }` (slug lowercase, unique)
+## Shape
+`{ id, campaignId, slug, title, category, tags[], content, source?, updatedAt }`
+
+- `content` is markdown. Link another rule with `[Cover](#cover)` (the slug).
+- `category` is free text; the UI groups by it.
+- `slug` is generated from the title on create, unique per campaign, and never changes.
+- `campaignId: null` is a core rule (shared, read-only, superadmin only). A campaign rule with the same slug replaces the core one for that campaign.
 
 ## Endpoints
-- `GET /api/rules?category=&tag=&source=&search=&cursor=&limit=` -> list with `{ items, total, nextCursor }`
-  - `category`: exact match
-  - `tag`: exact match inside `tags[]`
-  - `source`: case-insensitive match against `source.title`
-  - `search`: full-text (title/summary/tags/body) with text index; falls back to regex if needed
-  - `cursor`: base64 of `updatedAt|_id` for stable pagination; sort is `updatedAt desc, _id desc`
-  - `limit`: default 20, max 100
-- `GET /api/rules/{slug}` -> `{ rule }` (full document)
-- `GET /api/rules/stats` -> `{ byCategory: { [category]: count }, topTags: [{ tag, count }], total }`
-- Rule categories:
-  - `GET /api/rule-categories` -> list all categories (ordered)
-  - `POST /api/rule-categories` (Admin) -> create `{ slug, name, description?, order }`
-- Admin-only:
-  - `POST /api/rules` (RuleDetail payload) -> create
-  - `PUT /api/rules/{slug}` (RuleDetail payload) -> update
+- `GET /api/rules` → every rule visible in the current campaign (`X-Campaign-Id`), sorted by category then title.
+- `POST /api/rules` → create from `{ title, category?, tags?, content?, source? }`. Only `title` is required.
+- `PUT /api/rules/{id}` → update the same fields.
+- `DELETE /api/rules/{id}`
 
-## Validation
-- Required: `slug`, `title`, `summary`, `category`, `tags[]`
-- `slug` unique; `updatedAt` auto-refreshed on create/update
-- `category` must exist in `RuleCategories` (create it first if missing)
+Search and filtering happen in the client (`features/rules/ruleSearch.ts`).
 
-## Sample cURL
-```bash
-curl "http://localhost:5000/api/rules?category=core&tag=actions&search=bonus&limit=10"
-curl "http://localhost:5000/api/rules/sample-action-economy"
-curl "http://localhost:5000/api/rules/stats"
-curl "http://localhost:5000/api/rule-categories"
-
-curl -X POST "http://localhost:5000/api/rule-categories" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <ADMIN_TOKEN>" \
-  -d '{ "slug": "conditions", "name": "Conditions", "order": 9 }'
-
-curl -X POST "http://localhost:5000/api/rules" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <ADMIN_TOKEN>" \
-  -d '{
-    "slug": "grappling",
-    "title": "Grappling",
-    "category": "combat",
-    "summary": "Rules for grappling",
-    "tags": ["combat","grapple"],
-    "body": ["When you take the Attack action, you can use one attack to grapple a creature within reach."]
-  }'
-```
-
-## Seeding
-- Optional placeholder seeder: call `RulesSeeder.SeedSampleRulesAsync(context, logger)` to insert sample data if the collection is empty. Replace with real data as needed.
-- Optional category seed: call `RuleCategoriesSeeder.SeedDefaultCategoriesAsync(context, logger)` to insert defaults (core/combat/etc.).
+## Migration
+`RuleModelMigration` runs at startup and folds the old fields (`summary`, `body[]`, `examples[]`, `references[]`, `relatedRuleSlugs[]`, `source{title,page}`) into `content` and `sourceText`. Old fields stay in the documents untouched.

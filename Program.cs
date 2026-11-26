@@ -91,6 +91,8 @@ using (var scope = app.Services.CreateScope())
 
         try { await scope.ServiceProvider.GetRequiredService<dndhelper.Database.Migrations.SessionModelMigration>().RunAsync(); }
         catch (Exception ex) { Log.Error(ex, "Session model migration failed"); }
+        try { await scope.ServiceProvider.GetRequiredService<dndhelper.Database.Migrations.RuleModelMigration>().RunAsync(); }
+        catch (Exception ex) { Log.Error(ex, "Rule model migration failed"); }
     }
     else
     {

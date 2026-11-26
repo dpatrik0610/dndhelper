@@ -3,7 +3,6 @@ using dndhelper.Authentication.Interfaces;
 using dndhelper.Authorization;
 using dndhelper.Authorization.Policies;
 using dndhelper.Database;
-using dndhelper.Database.Seed;
 using dndhelper.Models;
 using dndhelper.Models.CharacterModels;
 using dndhelper.Models.RollModels;
@@ -70,19 +69,7 @@ namespace dndhelper.Core
                 }
 
                 logger.Information("MongoDB configured for database {DbName}", databaseName);
-                var context = new MongoDbContext(connectionString, databaseName, logger);
-
-                try
-                {
-                    RuleCategoriesSeeder.SeedDefaultCategoriesAsync(context, logger).GetAwaiter().GetResult();
-                    RulesSeeder.SeedSampleRulesAsync(context, logger).GetAwaiter().GetResult();
-                }
-                catch (Exception ex)
-                {
-                    logger.Warning(ex, "Failed to seed default data into MongoDB.");
-                }
-
-                return context;
+                return new MongoDbContext(connectionString, databaseName, logger);
             });
             services.AddHealthChecks()
                     .AddCheck<MongoHealthCheck>("mongodb");
@@ -157,7 +144,6 @@ namespace dndhelper.Core
             services.AddScoped<INoteRepository, NoteRepository>();
             services.AddScoped<ISessionRepository, SessionRepository>();
             services.AddScoped<IRuleRepository, RuleRepository>();
-            services.AddScoped<IRuleCategoryRepository, RuleCategoryRepository>();
             services.AddScoped<IRollRepository, RollRepository>();
             services.AddSingleton<ITabletopRepository, TabletopRepository>();
             services.AddSingleton<IChatRepository, ChatRepository>();
@@ -194,8 +180,8 @@ namespace dndhelper.Core
             services.AddScoped<Database.Migrations.CampaignScopeMigration>();
             services.AddScoped<Database.Migrations.MonsterModelMigration>();
             services.AddScoped<Database.Migrations.SessionModelMigration>();
+            services.AddScoped<Database.Migrations.RuleModelMigration>();
             services.AddScoped<IRuleService, RuleService>();
-            services.AddScoped<IRuleCategoryService, RuleCategoryService>();
             services.AddScoped<ITabletopService, TabletopService>();
             services.AddSingleton<TablePresence>();
             services.AddScoped<IChatService, ChatService>();

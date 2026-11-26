@@ -2,8 +2,8 @@ using dndhelper.Models.RuleModels;
 using dndhelper.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Serilog;
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 namespace dndhelper.Controllers
@@ -14,101 +14,45 @@ namespace dndhelper.Controllers
     public class RulesController : ControllerBase
     {
         private readonly IRuleService _ruleService;
-        private readonly ILogger _logger;
 
-        public RulesController(IRuleService ruleService, ILogger logger)
+        public RulesController(IRuleService ruleService)
         {
             _ruleService = ruleService;
-            _logger = logger;
         }
 
         [HttpGet]
-        public async Task<ActionResult<RuleListResponse>> GetRules(
-            [FromQuery] string? category,
-            [FromQuery] string? tag,
-            [FromQuery] string? source,
-            [FromQuery] string? search,
-            [FromQuery] string? cursor,
-            [FromQuery] int limit = 20)
-        {
-            try
-            {
-                var options = new RuleQueryOptions
-                {
-                    Category = category,
-                    Tag = tag,
-                    Source = source,
-                    Search = search,
-                    Cursor = cursor,
-                    Limit = limit
-                };
-
-                var response = await _ruleService.GetListAsync(options);
-                return Ok(response);
-            }
-            catch (ArgumentException ex)
-            {
-                _logger.Warning(ex, "Invalid rule query parameters");
-                return BadRequest(ex.Message);
-            }
-        }
-
-        [HttpGet("{slug}")]
-        public async Task<ActionResult<RuleDetailResponse>> GetRuleBySlug(string slug)
-        {
-            try
-            {
-                var rule = await _ruleService.GetDetailAsync(slug);
-                if (rule == null) return NotFound();
-
-                return Ok(rule);
-            }
-            catch (ArgumentException ex)
-            {
-                _logger.Warning(ex, "Invalid slug for rule detail");
-                return BadRequest(ex.Message);
-            }
-        }
-
-        [HttpGet("stats")]
-        public async Task<ActionResult<RuleStats>> GetStats()
-        {
-            var stats = await _ruleService.GetStatsAsync();
-            return Ok(stats);
-        }
+        public async Task<ActionResult<List<Rule>>> GetAll() => Ok(await _ruleService.ListAsync());
 
         [HttpPost]
-        public async Task<ActionResult<RuleDetailResponse>> Create([FromBody] RuleDetailDto request)
+        public async Task<ActionResult<Rule>> Create([FromBody] Rule request)
         {
             try
             {
                 var created = await _ruleService.CreateRuleAsync(request);
-                if (created == null) return BadRequest("Failed to create rule.");
-
-                return CreatedAtAction(nameof(GetRuleBySlug), new { slug = created.Slug }, new RuleDetailResponse { Rule = created });
+                return created == null ? BadRequest("Failed to create rule.") : Ok(created);
             }
             catch (ArgumentException ex)
             {
-                _logger.Warning(ex, "Failed to create rule");
                 return BadRequest(ex.Message);
             }
         }
 
-        [HttpPut("{slug}")]
-        public async Task<ActionResult<RuleDetailResponse>> Update(string slug, [FromBody] RuleDetailDto request)
+        [HttpPut("{id}")]
+        public async Task<ActionResult<Rule>> Update(string id, [FromBody] Rule request)
         {
             try
             {
-                var updated = await _ruleService.UpdateRuleAsync(slug, request);
-                if (updated == null) return NotFound();
-
-                return Ok(new RuleDetailResponse { Rule = updated });
+                var updated = await _ruleService.UpdateRuleAsync(id, request);
+                return updated == null ? NotFound() : Ok(updated);
             }
             catch (ArgumentException ex)
             {
-                _logger.Warning(ex, "Failed to update rule {Slug}", slug);
                 return BadRequest(ex.Message);
             }
         }
+
+        [HttpDelete("{id}")]
+        public async Task<IActionResult> Delete(string id) =>
+            await _ruleService.DeleteAsync(id) ? NoContent() : NotFound();
     }
 }
