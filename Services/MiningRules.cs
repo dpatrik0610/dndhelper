@@ -1,0 +1,414 @@
+using dndhelper.Models;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace dndhelper.Services
+{
+    public static class MiningRules
+    {
+        public sealed record Ore(string Key, string Name, string Color, string Lore, long Hardness, long Value);
+        public sealed record Slot(string Key, string Noun, string Starter, string Stat, double CostMult);
+        public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth);
+        public sealed record Forge(int Level, string Name, int MaxTier, double Discount, Dictionary<string, long>? Cost);
+        public sealed record Pet(string Key, string Name, int Tier, bool Mythic, Dictionary<string, long> Cost);
+        public sealed record Depth(int Number, string Name, long StoneHp, long SealHp, long MonsterHp, long MonsterDamage, long KillLoot);
+        public sealed record Break(int I, int S, int C);
+        public sealed record DigOutcome(Dictionary<string, long> Drops, bool Resync, bool Descended);
+
+        public const int MaxTier = 10;
+        public const int MaxDepth = 10;
+        public const int MaxForge = 5;
+        public const int Burst = 24;
+        public const int KillBurst = 4;
+        public const double KillEverySeconds = 5;
+        public const int MapW = 80;
+        public const int MapH = 50;
+        public const int LiftX = 3;
+        public const int LiftY = 2;
+        public const char Bedrock = '#';
+        public const char Seal = '=';
+        public const char Open = '.';
+        public const char Stone = '0';
+        public const int FoxNeeds = 25;
+        private const int LandingW = 7;
+        private const int MaxLadders = 600;
+        private const int MaxTorches = 120;
+
+        public static readonly string[] DepthNames =
+        {
+            "Shallow Seams", "Old Dwarf Road", "Glimmering Galleries", "Cold Halls", "Fever Vents",
+            "Darkfall Shafts", "The Flamewell", "Bonewhite Reach", "Underdark Verge", "Where the Star Fell",
+        };
+
+        public static readonly Ore[] Ores = new (string Key, string Name, string Color, string Lore)[]
+        {
+            ("copper", "Copper", "#c8743a", "Soft, warm and everywhere. Every delver's first coin."),
+            ("tin", "Tin", "#a9b0b5", "Dull on its own. Bronze-smiths pay well for it anyway."),
+            ("iron", "Iron", "#b08a74", "The backbone of every army marching above your head."),
+            ("silver", "Silver", "#dfe3ea", "Werewolves hate it. Merchants adore it."),
+            ("gold", "Gold", "#f2c14e", "A dragon can smell a vein of it through a mile of stone."),
+            ("electrum", "Electrum", "#e3d27f", "Gold and silver, wed by the earth itself."),
+            ("coldIron", "Cold Iron", "#6f90ab", "Forged without fire. The fey flinch at its touch."),
+            ("platinum", "Platinum", "#cfd4d8", "Heavy, rare and pressed into the coins of kings."),
+            ("feverIron", "Fever Iron", "#e0503a", "Always warm, as if the mountain still remembers its fire."),
+            ("darksteel", "Darksteel", "#7a8296", "A dwarven secret: iron that never rusts and never forgets."),
+            ("hizagkuur", "Hizagkuur", "#c07a3a", "Dwarf-bronze that shrugs off a lightning bolt."),
+            ("byeshk", "Byeshk", "#a46ad6", "A purple metal that bites things from beyond the stars."),
+            ("flametouchedIron", "Flametouched Iron", "#ff8a33", "Kissed by the Silver Flame. Fiends fear its edge."),
+            ("targath", "Targath", "#c9d6e2", "The Mror dwarves' answer to silver, and they'll tell you it's better."),
+            ("dlarun", "Dlarun", "#f4eee0", "Bone-pale, light as ash, maddening to forge."),
+            ("arandur", "Arandur", "#45d08f", "Green-sheened ore the Underdark forges whisper about."),
+            ("mithral", "Mithral", "#bfe6ff", "Light as silk, strong as steel, priceless as ever."),
+            ("adamantine", "Adamantine", "#d4282f", "The hardest thing in the multiverse. Probably."),
+            ("khyberDragonshard", "Khyber Dragonshard", "#a8359a", "Blood-dark crystal from the deep. Things get bound into it."),
+            ("starmetal", "Starmetal", "#9db6ff", "A fallen star, buried for an age. It hums when you get close."),
+        }.Select((o, i) => new Ore(o.Key, o.Name, o.Color, o.Lore,
+            (long)Math.Round(10 * Math.Pow(1.55, i)),
+            (long)Math.Round(Math.Pow(1.6, i)))).ToArray();
+
+        public static readonly Slot[] Slots =
+        {
+            new("pickaxe", "Pickaxe", "Rusty Pickaxe", "Damage to rock and monsters, and how deep you can break through", 1.5),
+            new("gauntlets", "Gauntlets", "Bare Knuckles", "Swing speed", 1.0),
+            new("helm", "Lantern Helm", "Candle Cap", "Light radius and health", 1.0),
+            new("charm", "Strike Charm", "Lucky Pebble", "Crit chance, crit damage and luck for rarer ore", 1.0),
+            new("satchel", "Satchel", "Torn Sack", "Ore per block and how much you can carry", 1.0),
+        };
+
+        private static readonly string?[] SetNames =
+            { null, "Copper", "Iron", "Gold", "Cold Iron", "Darksteel", "Byeshk", "Flametouched Iron", "Mithral", "Adamantine", "Starmetal" };
+
+        public static readonly Forge[] Forges =
+        {
+            new(1, "Fieldstone Forge", 2, 0, null),
+            new(2, "Brick Kiln Forge", 4, 0.05, ForgeCost(2, "iron", "silver", "tin")),
+            new(3, "Dwarven Bellows Forge", 6, 0.10, ForgeCost(3, "coldIron", "platinum", "gold")),
+            new(4, "Magma Forge", 8, 0.15, ForgeCost(4, "feverIron", "byeshk", "hizagkuur")),
+            new(5, "Starfall Forge", 10, 0.20, ForgeCost(5, "mithral", "arandur", "dlarun")),
+        };
+
+        public static readonly Pet[] Pets = new (string Key, string Name)[]
+        {
+            ("bat", "Cave Bat"), ("moth", "Lantern Moth"), ("toad", "Rock Toad"), ("ferret", "Pocket Ferret"),
+            ("beetle", "Ore Beetle"), ("owlbear", "Owlbear Cub"), ("blinkdog", "Blink Dog Pup"), ("mimic", "Pocket Mimic"),
+            ("wisp", "Crystal Wisp"), ("dragon", "Baby Dragon"),
+        }.Select((p, i) => new Pet(p.Key, p.Name, i + 1, false, new Dictionary<string, long>
+        {
+            [Ores[2 * i + 1].Key] = Nice(Scale(i + 1) * 2),
+            [Ores[2 * i].Key] = Nice(Scale(i + 1) * 3),
+        })).Append(new Pet("fox", "Starfell Fox", 11, true, new Dictionary<string, long>
+        {
+            ["starmetal"] = Nice(Scale(10) * 8),
+            ["khyberDragonshard"] = Nice(Scale(10) * 12),
+        })).ToArray();
+
+        public static readonly Depth[] Depths = Enumerable.Range(1, MaxDepth).Select(d => new Depth(
+            d, DepthNames[d - 1],
+            (long)Math.Round(5 * Math.Pow(2.4, d - 1)),
+            (long)Math.Round(40 * Math.Pow(2.4, d - 1)),
+            (long)Math.Round(12 * Math.Pow(2.4, d - 1)),
+            (long)Math.Round(3 * Math.Pow(2, d - 1)),
+            2 + d)).ToArray();
+
+        private static readonly Dictionary<string, Ore> OreByKey = Ores.ToDictionary(o => o.Key);
+        public static Ore OreOf(string key) => OreByKey[key];
+
+        private static double Scale(int tier) => 30 * Math.Pow(1.5, tier - 1);
+
+        private static Dictionary<string, long> ForgeCost(int level, params string[] ores) =>
+            ores.ToDictionary(o => o, _ => Nice(Scale(2 * level - 2) * 4));
+
+        public static int TierOf(IReadOnlyDictionary<string, int> gear, string slot) =>
+            gear.TryGetValue(slot, out var t) ? Math.Clamp(t, 0, MaxTier) : 0;
+
+        public static Stats StatsFor(IReadOnlyDictionary<string, int> gear)
+        {
+            int T(string s) => TierOf(gear, s);
+            return new Stats(
+                Power: (long)Math.Round(3 * Math.Pow(2.4, T("pickaxe"))),
+                SwingMs: 650 - 35 * T("gauntlets"),
+                Light: Math.Round(2.2 + 0.3 * T("helm"), 2),
+                MaxHp: 20L << T("helm"),
+                CritZone: 0.12 + 0.025 * T("charm"),
+                CritMult: 2 + 0.25 * T("charm"),
+                Luck: 0.07 * T("charm"),
+                Yield: 1 + 0.25 * T("satchel"),
+                Capacity: 60 + 40 * T("satchel"),
+                MaxDepth: Math.Min(MaxDepth, T("pickaxe") + 1));
+        }
+
+        public static long CritHit(Stats s) => (long)Math.Round(s.Power * s.CritMult);
+
+        public static (int Lo, int Hi) Window(int depth) => (Math.Max(0, 2 * depth - 5), 2 * depth - 1);
+
+        public static List<(Ore Ore, double Chance)> Odds(int depth, double luck)
+        {
+            var (lo, hi) = Window(depth);
+            var b = Math.Max(1.15, 1.9 - luck);
+            var weights = Enumerable.Range(lo, hi - lo + 1).Select(i => (Ore: Ores[i], W: Math.Pow(b, hi - i))).ToList();
+            var sum = weights.Sum(w => w.W);
+            return weights.Select(w => (w.Ore, w.W / sum)).ToList();
+        }
+
+        private static int Roll(List<(Ore Ore, double Chance)> odds, Random rng)
+        {
+            var roll = rng.NextDouble();
+            foreach (var (o, chance) in odds)
+            {
+                if (roll < chance) return Array.IndexOf(Ores, o);
+                roll -= chance;
+            }
+            return Array.IndexOf(Ores, odds[^1].Ore);
+        }
+
+        public static Dictionary<string, long> Cost(string slot, int tier)
+        {
+            var s = Slots.First(x => x.Key == slot);
+            var scale = s.CostMult * Scale(tier);
+            var cost = new Dictionary<string, long>
+            {
+                [Ores[2 * tier - 1].Key] = Nice(scale),
+                [Ores[2 * tier - 2].Key] = Nice(scale * 2),
+            };
+            if (tier >= 2) cost[Ores[2 * tier - 3].Key] = Nice(scale * 2.5);
+            return cost;
+        }
+
+        public static Dictionary<string, long> Discounted(Dictionary<string, long> cost, int forgeLevel)
+        {
+            var d = Forges[Math.Clamp(forgeLevel, 1, MaxForge) - 1].Discount;
+            return cost.ToDictionary(c => c.Key, c => (long)Math.Ceiling(c.Value * (1 - d)));
+        }
+
+        public static string GearName(string slot, int tier)
+        {
+            var s = Slots.First(x => x.Key == slot);
+            return tier <= 0 ? s.Starter : $"{SetNames[tier]} {s.Noun}";
+        }
+
+        private static long Nice(double x)
+        {
+            if (x < 100) return (long)Math.Round(x);
+            var step = Math.Pow(10, Math.Floor(Math.Log10(x)) - 1);
+            return (long)(Math.Round(x / step) * step);
+        }
+
+        public static char OreChar(int index) => (char)('A' + index);
+        public static int OreIndex(char c) => c >= 'A' && c < 'A' + Ores.Length ? c - 'A' : -1;
+
+        public static long HpOf(char cell, int depth) => cell switch
+        {
+            Stone => Depths[depth - 1].StoneHp,
+            Seal => Depths[depth - 1].SealHp,
+            _ => OreIndex(cell) is var i and >= 0 ? Ores[i].Hardness : 0,
+        };
+
+        public static string Generate(int depth, double luck, Random rng)
+        {
+            var m = new char[MapW * MapH];
+            for (var y = 0; y < MapH; y++)
+                for (var x = 0; x < MapW; x++)
+                    m[y * MapW + x] = x == 0 || x == MapW - 1 || y == 0 ? Bedrock
+                        : y == MapH - 1 ? (depth < MaxDepth ? Seal : Bedrock)
+                        : Stone;
+
+            void Carve(int x, int y)
+            {
+                if (x > 0 && x < MapW - 1 && y > 0 && y < MapH - 2) m[y * MapW + x] = Open;
+            }
+
+            for (var i = 0; i < 16; i++)
+            {
+                int x = rng.Next(6, MapW - 6), y = rng.Next(8, MapH - 4), dx = rng.Next(2) * 2 - 1, dy = 0;
+                for (var len = rng.Next(14, 46); len > 0; len--)
+                {
+                    Carve(x, y);
+                    Carve(x, y - 1);
+                    if (rng.NextDouble() < 0.3)
+                        (dx, dy) = rng.Next(4) switch { 0 => (1, 0), 1 => (-1, 0), 2 => (0, 1), _ => (0, -1) };
+                    x = Math.Clamp(x + dx, 1, MapW - 2);
+                    y = Math.Clamp(y + dy, 2, MapH - 3);
+                }
+            }
+
+            var odds = Odds(depth, luck);
+            for (var i = 0; i < 100; i++)
+            {
+                var ore = OreChar(Roll(odds, rng));
+                int x = rng.Next(1, MapW - 1), y = rng.Next(5, MapH - 1);
+                for (var n = rng.Next(2, 7); n > 0; n--)
+                {
+                    var k = y * MapW + x;
+                    if (m[k] == Stone) m[k] = ore;
+                    x = Math.Clamp(x + rng.Next(-1, 2), 1, MapW - 2);
+                    y = Math.Clamp(y + rng.Next(-1, 2), 5, MapH - 2);
+                }
+            }
+
+            for (var y = 1; y <= LiftY; y++)
+                for (var x = 1; x <= LandingW; x++)
+                    m[y * MapW + x] = Open;
+            return new string(m);
+        }
+
+        private static bool BordersOpen(char[] m, int i)
+        {
+            int x = i % MapW, y = i / MapW;
+            return (x > 0 && m[i - 1] == Open) || (x < MapW - 1 && m[i + 1] == Open)
+                || (y > 0 && m[i - MapW] == Open) || (y < MapH - 1 && m[i + MapW] == Open);
+        }
+
+        public static void StartTrip(MiningProfile p, int depth, Random rng, Dictionary<string, long>? satchel = null) =>
+            p.Trip = new MiningTrip
+            {
+                Depth = depth,
+                Map = Generate(depth, StatsFor(p.Gear).Luck, rng),
+                Satchel = satchel ?? new Dictionary<string, long>(),
+            };
+
+        public static void Descend(MiningProfile p, int depth, Random rng)
+        {
+            if (p.Trip != null) throw new InvalidOperationException("You're already down in the mine.");
+            if (depth < 1 || depth > p.DeepestDepth) throw new InvalidOperationException("The lift doesn't go that deep yet. Break through the floor first.");
+            StartTrip(p, depth, rng);
+        }
+
+        private static long Carried(MiningTrip t) => t.Satchel.Values.Sum();
+
+        private static long Stash(MiningProfile p, Dictionary<string, long> drops, string ore, long amount)
+        {
+            var t = p.Trip!;
+            var room = Math.Max(0, StatsFor(p.Gear).Capacity - Carried(t));
+            var n = Math.Min(amount, room);
+            if (n <= 0) return 0;
+            t.Satchel[ore] = t.Satchel.GetValueOrDefault(ore) + n;
+            drops[ore] = drops.GetValueOrDefault(ore) + n;
+            return n;
+        }
+
+        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, DateTime now, Random rng)
+        {
+            var trip = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");
+            var st = StatsFor(p.Gear);
+            p.Tokens = Math.Min(Burst, p.Tokens + Math.Max(0, (now - p.TokensAt).TotalMilliseconds) / st.SwingMs);
+            p.TokensAt = now;
+            var depth = Depths[trip.Depth - 1];
+            var m = trip.Map.ToCharArray();
+            var drops = new Dictionary<string, long>();
+            var resync = false;
+
+            foreach (var b in breaks)
+            {
+                var ok = b.I >= 0 && b.I < m.Length && b.S >= 1 && b.C >= 0 && b.C <= b.S && b.S <= p.Tokens;
+                var cell = ok ? m[b.I] : Bedrock;
+                ok = ok && cell != Bedrock && cell != Open && BordersOpen(m, b.I)
+                    && (b.S - b.C) * st.Power + b.C * CritHit(st) >= HpOf(cell, trip.Depth)
+                    && (cell != Seal || TierOf(p.Gear, "pickaxe") >= trip.Depth);
+                if (!ok)
+                {
+                    resync = true;
+                    break;
+                }
+                p.Tokens -= b.S;
+                p.Swings += b.S;
+                p.Crits += b.C;
+                m[b.I] = Open;
+
+                if (cell == Seal)
+                {
+                    p.DeepestDepth = Math.Max(p.DeepestDepth, trip.Depth + 1);
+                    StartTrip(p, trip.Depth + 1, rng, trip.Satchel);
+                    return new DigOutcome(drops, false, true);
+                }
+                var ore = OreIndex(cell);
+                if (ore < 0) continue;
+                p.NodesBroken++;
+                var amount = (long)Math.Floor(st.Yield) + (rng.NextDouble() < st.Yield % 1 ? 1 : 0) + (p.Pet == "ferret" ? 1 : 0);
+                Stash(p, drops, Ores[ore].Key, amount);
+            }
+            trip.Map = new string(m);
+
+            foreach (var i in ladders)
+                if (i >= 0 && i < m.Length && m[i] == Open && trip.Ladders.Count < MaxLadders && !trip.Ladders.Contains(i)) trip.Ladders.Add(i);
+            foreach (var i in torches)
+                if (i >= 0 && i < m.Length && m[i] == Open && trip.Torches.Count < MaxTorches && !trip.Torches.Contains(i)) trip.Torches.Add(i);
+
+            p.KillTokens = Math.Min(KillBurst, p.KillTokens + Math.Max(0, (now - p.KillTokensAt).TotalSeconds) / KillEverySeconds);
+            p.KillTokensAt = now;
+            var slain = Math.Clamp(kills, 0, (int)Math.Floor(p.KillTokens));
+            p.KillTokens -= slain;
+            p.Kills += slain;
+            var odds = Odds(trip.Depth, st.Luck);
+            for (var k = 0; k < slain; k++)
+                Stash(p, drops, Ores[Roll(odds, rng)].Key, depth.KillLoot * (p.Pet == "mimic" ? 2 : 1));
+
+            return new DigOutcome(drops, resync, false);
+        }
+
+        public static void Bank(MiningProfile p, bool fainted)
+        {
+            var trip = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");
+            foreach (var (key, carried) in trip.Satchel)
+            {
+                var n = fainted ? carried / 2 : carried;
+                if (n <= 0) continue;
+                p.Ores[key] = p.Ores.GetValueOrDefault(key) + n;
+                p.Mined[key] = p.Mined.GetValueOrDefault(key) + n;
+                p.Renown += n * OreOf(key).Value;
+            }
+            p.Trip = null;
+        }
+
+        private static void AtCamp(MiningProfile p)
+        {
+            if (p.Trip != null) throw new InvalidOperationException("Ride the lift back to camp first.");
+        }
+
+        private static void Pay(MiningProfile p, Dictionary<string, long> cost)
+        {
+            if (cost.Any(c => p.Ores.GetValueOrDefault(c.Key) < c.Value)) throw new InvalidOperationException("Not enough ore.");
+            foreach (var (key, amount) in cost) p.Ores[key] -= amount;
+        }
+
+        public static void Craft(MiningProfile p, string slot)
+        {
+            AtCamp(p);
+            if (Slots.All(s => s.Key != slot)) throw new ArgumentException("Unknown gear slot.");
+            var next = TierOf(p.Gear, slot) + 1;
+            if (next > MaxTier) throw new InvalidOperationException("That piece is already as good as it gets.");
+            if (next > Forges[p.ForgeLevel - 1].MaxTier) throw new InvalidOperationException("Your forge doesn't burn hot enough for that metal. Upgrade it first.");
+            Pay(p, Discounted(Cost(slot, next), p.ForgeLevel));
+            p.Gear[slot] = next;
+        }
+
+        public static void UpgradeForge(MiningProfile p)
+        {
+            AtCamp(p);
+            if (p.ForgeLevel >= MaxForge) throw new InvalidOperationException("The Starfall Forge is as hot as fire gets.");
+            Pay(p, Forges[p.ForgeLevel].Cost!);
+            p.ForgeLevel++;
+        }
+
+        public static bool FoxRevealed(MiningProfile p) =>
+            p.DeepestDepth >= MaxDepth && p.Mined.GetValueOrDefault("khyberDragonshard") >= FoxNeeds && p.Mined.GetValueOrDefault("starmetal") >= FoxNeeds;
+
+        public static void BuyPet(MiningProfile p, string key)
+        {
+            AtCamp(p);
+            var pet = Pets.FirstOrDefault(x => x.Key == key) ?? throw new ArgumentException("Pip doesn't sell that.");
+            if (p.Pets.Contains(key)) throw new InvalidOperationException("You already have that one.");
+            if (pet.Mythic && !FoxRevealed(p)) throw new InvalidOperationException("Pip doesn't sell that.");
+            Pay(p, pet.Cost);
+            p.Pets.Add(key);
+            p.Pet = key;
+        }
+
+        public static void Follow(MiningProfile p, string? key)
+        {
+            AtCamp(p);
+            if (key != null && !p.Pets.Contains(key)) throw new InvalidOperationException("That pet isn't yours.");
+            p.Pet = key;
+        }
+    }
+}

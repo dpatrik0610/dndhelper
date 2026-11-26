@@ -1,0 +1,44 @@
+using MongoDB.Bson;
+using MongoDB.Bson.Serialization.Attributes;
+using System;
+using System.Collections.Generic;
+
+namespace dndhelper.Models
+{
+    public class MiningProfile
+    {
+        [BsonId]
+        [BsonRepresentation(BsonType.ObjectId)]
+        public string? Id { get; set; }
+        public string UserId { get; set; } = string.Empty;
+        public string Username { get; set; } = string.Empty;
+        public Dictionary<string, long> Ores { get; set; } = new();
+        public Dictionary<string, long> Mined { get; set; } = new();
+        public Dictionary<string, int> Gear { get; set; } = new();
+        public int ForgeLevel { get; set; } = 1;
+        public List<string> Pets { get; set; } = new();
+        public string? Pet { get; set; }
+        public MiningTrip? Trip { get; set; }
+        public double Tokens { get; set; }
+        public DateTime TokensAt { get; set; } = DateTime.UtcNow;
+        public double KillTokens { get; set; }
+        public DateTime KillTokensAt { get; set; } = DateTime.UtcNow;
+        public long Renown { get; set; }
+        public long Swings { get; set; }
+        public long Crits { get; set; }
+        public long NodesBroken { get; set; }
+        public long Kills { get; set; }
+        public int DeepestDepth { get; set; } = 1;
+        public int Version { get; set; }
+        public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    }
+
+    public class MiningTrip
+    {
+        public int Depth { get; set; } = 1;
+        public string Map { get; set; } = string.Empty;
+        public List<int> Ladders { get; set; } = new();
+        public List<int> Torches { get; set; } = new();
+        public Dictionary<string, long> Satchel { get; set; } = new();
+    }
+}

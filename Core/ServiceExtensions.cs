@@ -163,6 +163,7 @@ namespace dndhelper.Core
             services.AddScoped<IUserService, UserService>();
             services.AddSingleton<CritterSpawner>();
             services.AddHostedService(sp => sp.GetRequiredService<CritterSpawner>());
+            services.AddScoped<MiningService>();
             services.AddScoped<IDiceRollService, DiceRollService>();
             services.AddScoped<ISubtleRollService, SubtleRollService>();
             services.AddScoped<IRollHistoryService, RollHistoryService>();

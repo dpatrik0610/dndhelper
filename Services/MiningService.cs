@@ -1,0 +1,158 @@
+using dndhelper.Database;
+using dndhelper.Models;
+using dndhelper.Utils;
+using MongoDB.Driver;
+using Serilog;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+namespace dndhelper.Services
+{
+    public record MiningTripState(int Depth, string Map, List<int> Ladders, List<int> Torches, Dictionary<string, long> Satchel);
+    public record MiningState(
+        Dictionary<string, long> Ores, Dictionary<string, long> Mined, Dictionary<string, int> Gear, int ForgeLevel,
+        List<string> Pets, string? Pet, bool FoxRevealed, int DeepestDepth, MiningRules.Stats Stats,
+        long Renown, long Swings, long Crits, long NodesBroken, long Kills, MiningTripState? Trip);
+    public record MiningDigRequest(List<MiningRules.Break>? Breaks, List<int>? Ladders, List<int>? Torches, int Kills);
+    public record MiningDigResult(Dictionary<string, long> Satchel, Dictionary<string, long> Drops, int DeepestDepth, MiningTripState? Trip);
+    public record MiningTier(int Tier, string Name, Dictionary<string, long>? Cost, MiningRules.Stats Stats);
+    public record MiningSlotInfo(string Key, string Noun, string Stat, List<MiningTier> Tiers);
+    public record MiningConfig(
+        MiningRules.Ore[] Ores, List<MiningSlotInfo> Slots, MiningRules.Forge[] Forges, MiningRules.Pet[] Pets,
+        MiningRules.Depth[] Depths, int MapW, int MapH, int LiftX, int LiftY, int FoxNeeds);
+    public record MiningScore(string Username, long Renown, Dictionary<string, int> Gear, int DeepestDepth, long NodesBroken);
+
+    public class MiningService
+    {
+        public static readonly MiningConfig Config = new(
+            MiningRules.Ores,
+            MiningRules.Slots.Select(s => new MiningSlotInfo(s.Key, s.Noun, s.Stat,
+                Enumerable.Range(0, MiningRules.MaxTier + 1).Select(t => new MiningTier(
+                    t,
+                    MiningRules.GearName(s.Key, t),
+                    t == 0 ? null : MiningRules.Cost(s.Key, t),
+                    MiningRules.StatsFor(new Dictionary<string, int> { [s.Key] = t }))).ToList())).ToList(),
+            MiningRules.Forges,
+            MiningRules.Pets,
+            MiningRules.Depths,
+            MiningRules.MapW, MiningRules.MapH, MiningRules.LiftX, MiningRules.LiftY, MiningRules.FoxNeeds);
+
+        private static bool _indexesCreated;
+        private readonly IMongoCollection<MiningProfile> _profiles;
+        private readonly ILogger _logger;
+
+        public MiningService(MongoDbContext context, ILogger logger)
+        {
+            _profiles = context.GetCollection<MiningProfile>("MiningProfiles");
+            _logger = logger;
+            if (_indexesCreated) return;
+            try
+            {
+                _profiles.Indexes.CreateOne(new CreateIndexModel<MiningProfile>(
+                    Builders<MiningProfile>.IndexKeys.Ascending(p => p.UserId),
+                    new CreateIndexOptions { Name = "idx_mining_user", Unique = true }));
+                _profiles.Indexes.CreateOne(new CreateIndexModel<MiningProfile>(
+                    Builders<MiningProfile>.IndexKeys.Descending(p => p.Renown),
+                    new CreateIndexOptions { Name = "idx_mining_renown" }));
+            }
+            catch (MongoException ex) { _logger.Warning(ex, "Could not create indexes on MiningProfiles"); }
+            _indexesCreated = true;
+        }
+
+        public async Task<MiningState> GetAsync(string userId, string username) =>
+            ToState(await LoadAsync(userId, username));
+
+        public Task<MiningState> DescendAsync(string userId, string username, int depth) =>
+            UpdateAsync(userId, username, p => MiningRules.Descend(p, depth, Random.Shared));
+
+        public async Task<MiningDigResult> DigAsync(string userId, string username, MiningDigRequest request)
+        {
+            var p = await LoadAsync(userId, username);
+            var outcome = MiningRules.Dig(p, request.Breaks ?? new(), request.Ladders ?? new(), request.Torches ?? new(),
+                request.Kills, DateTime.UtcNow, Random.Shared);
+            await SaveAsync(p);
+            if (outcome.Descended) _logger.Information("Mining: {Username} broke through to depth {Depth}", p.Username, p.Trip!.Depth);
+            return new MiningDigResult(p.Trip!.Satchel, outcome.Drops, p.DeepestDepth,
+                outcome.Resync || outcome.Descended ? ToTrip(p.Trip) : null);
+        }
+
+        public async Task<(MiningState State, MiningScore Score)> BankAsync(string userId, string username, bool fainted)
+        {
+            var p = await LoadAsync(userId, username);
+            MiningRules.Bank(p, fainted);
+            await SaveAsync(p);
+            return (ToState(p), ToScore(p));
+        }
+
+        public async Task<(MiningState State, MiningScore Score)> CraftAsync(string userId, string username, string slot)
+        {
+            var state = await UpdateAsync(userId, username, p => MiningRules.Craft(p, slot));
+            _logger.Information("Mining: {Username} forged {Gear}", username, MiningRules.GearName(slot, state.Gear[slot]));
+            return (state, new MiningScore(username, state.Renown, state.Gear, state.DeepestDepth, state.NodesBroken));
+        }
+
+        public Task<MiningState> UpgradeForgeAsync(string userId, string username) =>
+            UpdateAsync(userId, username, MiningRules.UpgradeForge);
+
+        public Task<MiningState> BuyPetAsync(string userId, string username, string key) =>
+            UpdateAsync(userId, username, p => MiningRules.BuyPet(p, key));
+
+        public Task<MiningState> FollowAsync(string userId, string username, string? key) =>
+            UpdateAsync(userId, username, p => MiningRules.Follow(p, key));
+
+        public async Task<List<MiningScore>> ScoreboardAsync()
+        {
+            var top = await _profiles.Find(p => p.Renown > 0).SortByDescending(p => p.Renown).Limit(100).ToListAsync();
+            return top.Select(ToScore).ToList();
+        }
+
+        private async Task<MiningState> UpdateAsync(string userId, string username, Action<MiningProfile> change)
+        {
+            var p = await LoadAsync(userId, username);
+            change(p);
+            await SaveAsync(p);
+            return ToState(p);
+        }
+
+        private async Task<MiningProfile> LoadAsync(string userId, string username)
+        {
+            var p = await _profiles.Find(x => x.UserId == userId).FirstOrDefaultAsync();
+            if (p != null)
+            {
+                p.Username = username;
+                return p;
+            }
+            p = new MiningProfile { UserId = userId, Username = username, TokensAt = DateTime.UtcNow, KillTokensAt = DateTime.UtcNow };
+            try
+            {
+                await _profiles.InsertOneAsync(p);
+                return p;
+            }
+            catch (MongoWriteException ex) when (ex.WriteError.Category == ServerErrorCategory.DuplicateKey)
+            {
+                return await _profiles.Find(x => x.UserId == userId).FirstAsync();
+            }
+        }
+
+        private async Task SaveAsync(MiningProfile p)
+        {
+            var version = p.Version;
+            p.Version++;
+            p.UpdatedAt = DateTime.UtcNow;
+            var result = await _profiles.ReplaceOneAsync(x => x.Id == p.Id && x.Version == version, p);
+            if (result.MatchedCount == 0)
+                throw new ConcurrencyException("Your mine changed in another tab. Reloading it.");
+        }
+
+        private static MiningTripState? ToTrip(MiningTrip? t) =>
+            t == null ? null : new MiningTripState(t.Depth, t.Map, t.Ladders, t.Torches, t.Satchel);
+
+        private static MiningState ToState(MiningProfile p) =>
+            new(p.Ores, p.Mined, p.Gear, p.ForgeLevel, p.Pets, p.Pet, MiningRules.FoxRevealed(p), p.DeepestDepth,
+                MiningRules.StatsFor(p.Gear), p.Renown, p.Swings, p.Crits, p.NodesBroken, p.Kills, ToTrip(p.Trip));
+
+        private static MiningScore ToScore(MiningProfile p) => new(p.Username, p.Renown, p.Gear, p.DeepestDepth, p.NodesBroken);
+    }
+}
