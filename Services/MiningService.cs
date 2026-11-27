@@ -10,12 +10,12 @@ using System.Threading.Tasks;
 
 namespace dndhelper.Services
 {
-    public record MiningTripState(int Depth, string Map, List<int> Ladders, List<int> Torches, Dictionary<string, long> Satchel);
+    public record MiningTripState(int Depth, string Map, List<int> Ladders, List<int> Torches, Dictionary<string, long> Satchel, int? Trader, Dictionary<string, Dictionary<string, long>>? Wares);
     public record MiningState(
         Dictionary<string, long> Ores, Dictionary<string, long> Mined, Dictionary<string, int> Gear, int ForgeLevel,
-        List<string> Pets, string? Pet, bool FoxRevealed, int DeepestDepth, MiningRules.Stats Stats,
+        List<string> Pets, string? Pet, List<int> Pages, bool Firebolt, int Potions, bool FoxRevealed, int DeepestDepth, MiningRules.Stats Stats,
         long Renown, long Swings, long Crits, long NodesBroken, long Kills, MiningTripState? Trip);
-    public record MiningDigRequest(List<MiningRules.Break>? Breaks, List<int>? Ladders, List<int>? Torches, int Kills);
+    public record MiningDigRequest(List<MiningRules.Break>? Breaks, List<int>? Ladders, List<int>? Torches, int Kills, List<int>? Mimics, int Drank);
     public record MiningDigResult(Dictionary<string, long> Satchel, Dictionary<string, long> Drops, int DeepestDepth, MiningTripState? Trip);
     public record MiningTier(int Tier, string Name, Dictionary<string, long>? Cost, MiningRules.Stats Stats);
     public record MiningSlotInfo(string Key, string Noun, string Stat, List<MiningTier> Tiers);
@@ -71,11 +71,11 @@ namespace dndhelper.Services
         {
             var p = await LoadAsync(userId, username);
             var outcome = MiningRules.Dig(p, request.Breaks ?? new(), request.Ladders ?? new(), request.Torches ?? new(),
-                request.Kills, DateTime.UtcNow, Random.Shared);
+                request.Kills, request.Mimics ?? new(), request.Drank, DateTime.UtcNow, Random.Shared);
             await SaveAsync(p);
             if (outcome.Descended) _logger.Information("Mining: {Username} broke through to depth {Depth}", p.Username, p.Trip!.Depth);
             return new MiningDigResult(p.Trip!.Satchel, outcome.Drops, p.DeepestDepth,
-                outcome.Resync || outcome.Descended ? ToTrip(p.Trip) : null);
+                outcome.Resync || outcome.Descended ? ToTrip(p) : null);
         }
 
         public async Task<(MiningState State, MiningScore Score)> BankAsync(string userId, string username, bool fainted)
@@ -98,6 +98,9 @@ namespace dndhelper.Services
 
         public Task<MiningState> BuyPetAsync(string userId, string username, string key) =>
             UpdateAsync(userId, username, p => MiningRules.BuyPet(p, key));
+
+        public Task<MiningState> TradeAsync(string userId, string username, string item) =>
+            UpdateAsync(userId, username, p => MiningRules.Trade(p, item));
 
         public Task<MiningState> FollowAsync(string userId, string username, string? key) =>
             UpdateAsync(userId, username, p => MiningRules.Follow(p, key));
@@ -146,12 +149,12 @@ namespace dndhelper.Services
                 throw new ConcurrencyException("Your mine changed in another tab. Reloading it.");
         }
 
-        private static MiningTripState? ToTrip(MiningTrip? t) =>
-            t == null ? null : new MiningTripState(t.Depth, t.Map, t.Ladders, t.Torches, t.Satchel);
+        private static MiningTripState? ToTrip(MiningProfile p) =>
+            p.Trip is not { } t ? null : new MiningTripState(t.Depth, t.Map, t.Ladders, t.Torches, t.Satchel, t.Trader, MiningRules.Wares(p));
 
         private static MiningState ToState(MiningProfile p) =>
-            new(p.Ores, p.Mined, p.Gear, p.ForgeLevel, p.Pets, p.Pet, MiningRules.FoxRevealed(p), p.DeepestDepth,
-                MiningRules.StatsFor(p.Gear), p.Renown, p.Swings, p.Crits, p.NodesBroken, p.Kills, ToTrip(p.Trip));
+            new(p.Ores, p.Mined, p.Gear, p.ForgeLevel, p.Pets, p.Pet, p.Pages, p.Firebolt, p.Potions, MiningRules.FoxRevealed(p), p.DeepestDepth,
+                MiningRules.StatsFor(p.Gear), p.Renown, p.Swings, p.Crits, p.NodesBroken, p.Kills, ToTrip(p));
 
         private static MiningScore ToScore(MiningProfile p) => new(p.Username, p.Renown, p.Gear, p.DeepestDepth, p.NodesBroken);
     }

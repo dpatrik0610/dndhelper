@@ -18,6 +18,9 @@ namespace dndhelper.Models
         public int ForgeLevel { get; set; } = 1;
         public List<string> Pets { get; set; } = new();
         public string? Pet { get; set; }
+        public List<int> Pages { get; set; } = new();
+        public bool Firebolt { get; set; }
+        public int Potions { get; set; }
         public MiningTrip? Trip { get; set; }
         public double Tokens { get; set; }
         public DateTime TokensAt { get; set; } = DateTime.UtcNow;
@@ -39,6 +42,7 @@ namespace dndhelper.Models
         public string Map { get; set; } = string.Empty;
         public List<int> Ladders { get; set; } = new();
         public List<int> Torches { get; set; } = new();
+        public int? Trader { get; set; }
         public Dictionary<string, long> Satchel { get; set; } = new();
     }
 }

@@ -30,6 +30,10 @@ namespace dndhelper.Services
         public const char Seal = '=';
         public const char Open = '.';
         public const char Stone = '0';
+        public const char Ledger = '*';
+        public const char Chest = '$';
+        public const char Mimic = '&';
+        public const int MaxPotions = 5;
         public const int FoxNeeds = 25;
         private const int LandingW = 7;
         private const int MaxLadders = 600;
@@ -201,10 +205,12 @@ namespace dndhelper.Services
         {
             Stone => Depths[depth - 1].StoneHp,
             Seal => Depths[depth - 1].SealHp,
+            Ledger => Depths[depth - 1].StoneHp * 6,
+            Chest => Depths[depth - 1].StoneHp * 3,
             _ => OreIndex(cell) is var i and >= 0 ? Ores[i].Hardness : 0,
         };
 
-        public static string Generate(int depth, double luck, Random rng)
+        public static string Generate(int depth, double luck, Random rng, bool ledger = false)
         {
             var m = new char[MapW * MapH];
             for (var y = 0; y < MapH; y++)
@@ -246,26 +252,83 @@ namespace dndhelper.Services
                 }
             }
 
+            for (int chests = rng.Next(1, 4), tries = 0; chests > 0 && tries < 2000; tries++)
+            {
+                var k = rng.Next(4, MapH - 3) * MapW + rng.Next(10, MapW - 2);
+                if (m[k] != Open || m[k + MapW] == Open) continue;
+                m[k] = depth >= 2 && rng.NextDouble() < 0.12 ? Mimic : Chest;
+                chests--;
+            }
+
             for (var y = 1; y <= LiftY; y++)
                 for (var x = 1; x <= LandingW; x++)
                     m[y * MapW + x] = Open;
+
+            for (var tries = 0; ledger && tries < 500; tries++)
+            {
+                var k = rng.Next(12, MapH - 3) * MapW + rng.Next(14, MapW - 2);
+                if (m[k] != Stone) continue;
+                m[k] = Ledger;
+                break;
+            }
             return new string(m);
         }
 
         private static bool BordersOpen(char[] m, int i)
         {
             int x = i % MapW, y = i / MapW;
-            return (x > 0 && m[i - 1] == Open) || (x < MapW - 1 && m[i + 1] == Open)
-                || (y > 0 && m[i - MapW] == Open) || (y < MapH - 1 && m[i + MapW] == Open);
+            bool Clear(int k) => m[k] == Open || m[k] == Mimic;
+            return (x > 0 && Clear(i - 1)) || (x < MapW - 1 && Clear(i + 1))
+                || (y > 0 && Clear(i - MapW)) || (y < MapH - 1 && Clear(i + MapW));
         }
 
-        public static void StartTrip(MiningProfile p, int depth, Random rng, Dictionary<string, long>? satchel = null) =>
+        public static void StartTrip(MiningProfile p, int depth, Random rng, Dictionary<string, long>? satchel = null)
+        {
             p.Trip = new MiningTrip
             {
                 Depth = depth,
-                Map = Generate(depth, StatsFor(p.Gear).Luck, rng),
+                Map = Generate(depth, StatsFor(p.Gear).Luck, rng, !p.Pages.Contains(depth)),
                 Satchel = satchel ?? new Dictionary<string, long>(),
             };
+            if (depth < 2 || rng.NextDouble() >= 0.35) return;
+            var map = p.Trip.Map;
+            for (var tries = 0; tries < 2000; tries++)
+            {
+                var k = rng.Next(3, MapH - 3) * MapW + rng.Next(12, MapW - 2);
+                if (map[k] != Open || map[k - MapW] != Open || map[k + MapW] == Open) continue;
+                p.Trip.Trader = k;
+                return;
+            }
+        }
+
+        private static int WareTier(int depth) => Math.Max(1, depth - 1);
+
+        public static Dictionary<string, long> FireboltCost(int depth)
+        {
+            var t = WareTier(depth);
+            return new() { [Ores[2 * t - 2].Key] = Nice(Scale(t) * 4), [Ores[2 * t - 1].Key] = Nice(Scale(t) * 3) };
+        }
+
+        public static Dictionary<string, long> PotionCost(int depth) =>
+            new() { [Ores[2 * WareTier(depth) - 2].Key] = Nice(Scale(WareTier(depth)) * 0.6) };
+
+        public static Dictionary<string, Dictionary<string, long>>? Wares(MiningProfile p)
+        {
+            if (p.Trip?.Trader == null) return null;
+            var wares = new Dictionary<string, Dictionary<string, long>> { ["potion"] = PotionCost(p.Trip.Depth) };
+            if (!p.Firebolt) wares["firebolt"] = FireboltCost(p.Trip.Depth);
+            return wares;
+        }
+
+        public static void Trade(MiningProfile p, string item)
+        {
+            var wares = Wares(p) ?? throw new InvalidOperationException("There's nobody down here to trade with.");
+            if (!wares.TryGetValue(item, out var cost)) throw new InvalidOperationException("Moss doesn't have that for you.");
+            if (item == "potion" && p.Potions >= MaxPotions) throw new InvalidOperationException("Your belt can't hold another potion.");
+            Pay(p, cost);
+            if (item == "firebolt") p.Firebolt = true;
+            else p.Potions++;
+        }
 
         public static void Descend(MiningProfile p, int depth, Random rng)
         {
@@ -287,7 +350,7 @@ namespace dndhelper.Services
             return n;
         }
 
-        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, DateTime now, Random rng)
+        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, IReadOnlyList<int> mimics, int drank, DateTime now, Random rng)
         {
             var trip = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");
             var st = StatsFor(p.Gear);
@@ -302,7 +365,7 @@ namespace dndhelper.Services
             {
                 var ok = b.I >= 0 && b.I < m.Length && b.S >= 1 && b.C >= 0 && b.C <= b.S && b.S <= p.Tokens;
                 var cell = ok ? m[b.I] : Bedrock;
-                ok = ok && cell != Bedrock && cell != Open && BordersOpen(m, b.I)
+                ok = ok && cell != Bedrock && cell != Open && cell != Mimic && BordersOpen(m, b.I)
                     && (b.S - b.C) * st.Power + b.C * CritHit(st) >= HpOf(cell, trip.Depth)
                     && (cell != Seal || TierOf(p.Gear, "pickaxe") >= trip.Depth);
                 if (!ok)
@@ -321,12 +384,22 @@ namespace dndhelper.Services
                     StartTrip(p, trip.Depth + 1, rng, trip.Satchel);
                     return new DigOutcome(drops, false, true);
                 }
+                if (cell == Ledger && !p.Pages.Contains(trip.Depth)) p.Pages.Add(trip.Depth);
+                if (cell == Chest) Loot(p, drops, trip.Depth, st.Luck + 0.25, 3, depth.KillLoot * 2, rng);
                 var ore = OreIndex(cell);
                 if (ore < 0) continue;
                 p.NodesBroken++;
                 var amount = (long)Math.Floor(st.Yield) + (rng.NextDouble() < st.Yield % 1 ? 1 : 0) + (p.Pet == "ferret" ? 1 : 0);
                 Stash(p, drops, Ores[ore].Key, amount);
             }
+            foreach (var i in mimics.Distinct())
+            {
+                if (i < 0 || i >= m.Length || m[i] != Mimic) continue;
+                m[i] = Open;
+                p.Kills++;
+                Loot(p, drops, trip.Depth, st.Luck + 0.6, 6, depth.KillLoot * 3, rng);
+            }
+            p.Potions -= Math.Clamp(drank, 0, p.Potions);
             trip.Map = new string(m);
 
             foreach (var i in ladders)
@@ -344,6 +417,12 @@ namespace dndhelper.Services
                 Stash(p, drops, Ores[Roll(odds, rng)].Key, depth.KillLoot * (p.Pet == "mimic" ? 2 : 1));
 
             return new DigOutcome(drops, resync, false);
+        }
+
+        private static void Loot(MiningProfile p, Dictionary<string, long> drops, int depth, double luck, int rolls, long each, Random rng)
+        {
+            var odds = Odds(depth, luck);
+            for (var k = 0; k < rolls; k++) Stash(p, drops, Ores[Roll(odds, rng)].Key, each);
         }
 
         public static void Bank(MiningProfile p, bool fainted)
