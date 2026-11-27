@@ -27,7 +27,7 @@ namespace dndhelper.Services
         MiningRules.Ore[] Ores, List<MiningSlotInfo> Slots, MiningRules.Forge[] Forges, MiningRules.Pet[] Pets,
         MiningRules.Depth[] Depths, int MapW, int MapH, int LiftX, int LiftY, int FoxNeeds,
         MiningRules.House[] Houses, int MaxTorchStock, long TorchPrice, long PotionPrice, long FireboltPrice);
-    public record MiningScore(string Username, long Renown, Dictionary<string, int> Gear, int DeepestDepth, long NodesBroken);
+    public record MiningScore(string Username, long Renown, Dictionary<string, int> Gear, int DeepestDepth, long NodesBroken, int ForgeLevel, int HouseLevel);
 
     public class MiningService
     {
@@ -85,23 +85,18 @@ namespace dndhelper.Services
                 outcome.Resync || outcome.Descended ? ToTrip(p) : null, outcome.Cores);
         }
 
-        public async Task<(MiningState State, MiningScore Score)> BankAsync(string userId, string username, bool fainted)
-        {
-            var p = await LoadAsync(userId, username);
-            MiningRules.Bank(p, fainted);
-            await SaveAsync(p);
-            return (ToState(p), ToScore(p));
-        }
+        public Task<(MiningState State, MiningScore Score)> BankAsync(string userId, string username, bool fainted) =>
+            UpdateScoredAsync(userId, username, p => MiningRules.Bank(p, fainted));
 
         public async Task<(MiningState State, MiningScore Score)> CraftAsync(string userId, string username, string slot)
         {
-            var state = await UpdateAsync(userId, username, p => MiningRules.Craft(p, slot));
-            _logger.Information("Mining: {Username} forged {Gear}", username, MiningRules.GearName(slot, state.Gear[slot]));
-            return (state, new MiningScore(username, state.Renown, state.Gear, state.DeepestDepth, state.NodesBroken));
+            var result = await UpdateScoredAsync(userId, username, p => MiningRules.Craft(p, slot));
+            _logger.Information("Mining: {Username} forged {Gear}", username, MiningRules.GearName(slot, result.State.Gear[slot]));
+            return result;
         }
 
-        public Task<MiningState> UpgradeForgeAsync(string userId, string username) =>
-            UpdateAsync(userId, username, MiningRules.UpgradeForge);
+        public Task<(MiningState State, MiningScore Score)> UpgradeForgeAsync(string userId, string username) =>
+            UpdateScoredAsync(userId, username, MiningRules.UpgradeForge);
 
         public Task<MiningState> BuyPetAsync(string userId, string username, string key) =>
             UpdateAsync(userId, username, p => MiningRules.BuyPet(p, key));
@@ -115,8 +110,8 @@ namespace dndhelper.Services
         public Task<MiningState> SellAsync(string userId, string username, string key, long amount) =>
             UpdateAsync(userId, username, p => MiningRules.Sell(p, key, amount));
 
-        public Task<MiningState> UpgradeHouseAsync(string userId, string username) =>
-            UpdateAsync(userId, username, MiningRules.UpgradeHouse);
+        public Task<(MiningState State, MiningScore Score)> UpgradeHouseAsync(string userId, string username) =>
+            UpdateScoredAsync(userId, username, MiningRules.UpgradeHouse);
 
         public async Task<MiningState> RecordFeatsAsync(string userId, string username, MiningFeatsRequest request)
         {
@@ -134,6 +129,14 @@ namespace dndhelper.Services
         {
             var top = await _profiles.Find(p => p.Renown > 0).SortByDescending(p => p.Renown).Limit(100).ToListAsync();
             return top.Select(ToScore).ToList();
+        }
+
+        private async Task<(MiningState State, MiningScore Score)> UpdateScoredAsync(string userId, string username, Action<MiningProfile> change)
+        {
+            var p = await LoadAsync(userId, username);
+            change(p);
+            await SaveAsync(p);
+            return (ToState(p), ToScore(p));
         }
 
         private async Task<MiningState> UpdateAsync(string userId, string username, Action<MiningProfile> change)
@@ -185,6 +188,6 @@ namespace dndhelper.Services
                 MiningRules.StatsFor(p.Gear), p.Renown, p.Swings, p.Crits, p.NodesBroken, p.Kills, ToTrip(p), p.Feats, p.Achievements,
                 p.Coins, p.HouseLevel, p.TorchStock, MiningRules.Belt(p), MiningRules.Prices(p));
 
-        private static MiningScore ToScore(MiningProfile p) => new(p.Username, p.Renown, p.Gear, p.DeepestDepth, p.NodesBroken);
+        private static MiningScore ToScore(MiningProfile p) => new(p.Username, p.Renown, p.Gear, p.DeepestDepth, p.NodesBroken, p.ForgeLevel, p.HouseLevel);
     }
 }

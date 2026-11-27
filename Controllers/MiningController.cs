@@ -46,15 +46,10 @@ namespace dndhelper.Controllers
         public Task<ActionResult<MiningState>> Faint() => Bank(true);
 
         [HttpPost("me/craft/{slot}")]
-        public async Task<ActionResult<MiningState>> Craft(string slot)
-        {
-            var (state, score) = await _mining.CraftAsync(UserId, Username, slot);
-            await _hub.Clients.All.SendAsync("MiningScoreChanged", score);
-            return Ok(state);
-        }
+        public Task<ActionResult<MiningState>> Craft(string slot) => Scored(_mining.CraftAsync(UserId, Username, slot));
 
         [HttpPost("me/forge")]
-        public async Task<ActionResult<MiningState>> Forge() => Ok(await _mining.UpgradeForgeAsync(UserId, Username));
+        public Task<ActionResult<MiningState>> Forge() => Scored(_mining.UpgradeForgeAsync(UserId, Username));
 
         [HttpPost("me/pets/{key}")]
         public async Task<ActionResult<MiningState>> BuyPet(string key) => Ok(await _mining.BuyPetAsync(UserId, Username, key));
@@ -69,7 +64,7 @@ namespace dndhelper.Controllers
         public async Task<ActionResult<MiningState>> Sell(string key, long amount) => Ok(await _mining.SellAsync(UserId, Username, key, amount));
 
         [HttpPost("me/house")]
-        public async Task<ActionResult<MiningState>> House() => Ok(await _mining.UpgradeHouseAsync(UserId, Username));
+        public Task<ActionResult<MiningState>> House() => Scored(_mining.UpgradeHouseAsync(UserId, Username));
 
         [HttpPost("me/feats")]
         public async Task<ActionResult<MiningState>> Feats([FromBody] MiningFeatsRequest request) =>
@@ -82,9 +77,11 @@ namespace dndhelper.Controllers
         [HttpGet("scoreboard")]
         public async Task<ActionResult<List<MiningScore>>> Scoreboard() => Ok(await _mining.ScoreboardAsync());
 
-        private async Task<ActionResult<MiningState>> Bank(bool fainted)
+        private Task<ActionResult<MiningState>> Bank(bool fainted) => Scored(_mining.BankAsync(UserId, Username, fainted));
+
+        private async Task<ActionResult<MiningState>> Scored(Task<(MiningState State, MiningScore Score)> work)
         {
-            var (state, score) = await _mining.BankAsync(UserId, Username, fainted);
+            var (state, score) = await work;
             await _hub.Clients.All.SendAsync("MiningScoreChanged", score);
             return Ok(state);
         }
