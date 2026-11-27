@@ -22,6 +22,9 @@ namespace dndhelper.Models
         public List<int> Pages { get; set; } = new();
         public bool Firebolt { get; set; }
         public int Potions { get; set; }
+        public long Coins { get; set; }
+        public int HouseLevel { get; set; } = 1;
+        public int TorchStock { get; set; } = 12;
         public MiningTrip? Trip { get; set; }
         public double Tokens { get; set; }
         public DateTime TokensAt { get; set; } = DateTime.UtcNow;

@@ -10,12 +10,13 @@ using System.Threading.Tasks;
 
 namespace dndhelper.Services
 {
-    public record MiningTripState(int Depth, string Map, List<int> Ladders, List<int> Torches, Dictionary<string, long> Satchel, int? Trader, int? Motherlode, Dictionary<string, Dictionary<string, long>>? Wares);
+    public record MiningTripState(int Depth, string Map, List<int> Ladders, List<int> Torches, Dictionary<string, long> Satchel, int? Trader, int? Motherlode, Dictionary<string, long>? Wares);
     public record MiningState(
         Dictionary<string, long> Ores, Dictionary<string, long> Mined, Dictionary<string, int> Gear, int ForgeLevel,
         List<string> Pets, string? Pet, List<int> Pages, bool Firebolt, int Potions, bool FoxRevealed, int DeepestDepth, MiningRules.Stats Stats,
         long Renown, long Swings, long Crits, long NodesBroken, long Kills, MiningTripState? Trip,
-        Dictionary<string, long> Feats, List<string> Achievements);
+        Dictionary<string, long> Feats, List<string> Achievements,
+        long Coins, int HouseLevel, int TorchStock, int Belt, Dictionary<string, long> Prices);
     public record MiningDigRequest(List<MiningRules.Break>? Breaks, List<int>? Ladders, List<int>? Torches, int Kills, List<int>? Mimics, int Drank,
         Dictionary<string, long>? Feats = null, List<string>? Unlocked = null, int Salamanders = 0);
     public record MiningFeatsRequest(Dictionary<string, long>? Feats, List<string>? Unlocked);
@@ -24,7 +25,8 @@ namespace dndhelper.Services
     public record MiningSlotInfo(string Key, string Noun, string Stat, List<MiningTier> Tiers);
     public record MiningConfig(
         MiningRules.Ore[] Ores, List<MiningSlotInfo> Slots, MiningRules.Forge[] Forges, MiningRules.Pet[] Pets,
-        MiningRules.Depth[] Depths, int MapW, int MapH, int LiftX, int LiftY, int FoxNeeds, int MaxTorches);
+        MiningRules.Depth[] Depths, int MapW, int MapH, int LiftX, int LiftY, int FoxNeeds,
+        MiningRules.House[] Houses, int MaxTorchStock, long TorchPrice, long PotionPrice, long FireboltPrice);
     public record MiningScore(string Username, long Renown, Dictionary<string, int> Gear, int DeepestDepth, long NodesBroken);
 
     public class MiningService
@@ -40,7 +42,8 @@ namespace dndhelper.Services
             MiningRules.Forges,
             MiningRules.Pets,
             MiningRules.Depths,
-            MiningRules.MapW, MiningRules.MapH, MiningRules.LiftX, MiningRules.LiftY, MiningRules.FoxNeeds, MiningRules.MaxTorches);
+            MiningRules.MapW, MiningRules.MapH, MiningRules.LiftX, MiningRules.LiftY, MiningRules.FoxNeeds,
+            MiningRules.Houses, MiningRules.MaxTorchStock, MiningRules.TorchPrice, MiningRules.PotionPrice, MiningRules.FireboltPrice);
 
         private static bool _indexesCreated;
         private readonly IMongoCollection<MiningProfile> _profiles;
@@ -106,6 +109,15 @@ namespace dndhelper.Services
         public Task<MiningState> TradeAsync(string userId, string username, string item) =>
             UpdateAsync(userId, username, p => MiningRules.Trade(p, item));
 
+        public Task<MiningState> BuyAsync(string userId, string username, string item, int count) =>
+            UpdateAsync(userId, username, p => MiningRules.Buy(p, item, count));
+
+        public Task<MiningState> SellAsync(string userId, string username, string key, long amount) =>
+            UpdateAsync(userId, username, p => MiningRules.Sell(p, key, amount));
+
+        public Task<MiningState> UpgradeHouseAsync(string userId, string username) =>
+            UpdateAsync(userId, username, MiningRules.UpgradeHouse);
+
         public async Task<MiningState> RecordFeatsAsync(string userId, string username, MiningFeatsRequest request)
         {
             for (var attempt = 0; ; attempt++)
@@ -170,7 +182,8 @@ namespace dndhelper.Services
 
         private static MiningState ToState(MiningProfile p) =>
             new(p.Ores, p.Mined, p.Gear, p.ForgeLevel, p.Pets, p.Pet, p.Pages, p.Firebolt, p.Potions, MiningRules.FoxRevealed(p), p.DeepestDepth,
-                MiningRules.StatsFor(p.Gear), p.Renown, p.Swings, p.Crits, p.NodesBroken, p.Kills, ToTrip(p), p.Feats, p.Achievements);
+                MiningRules.StatsFor(p.Gear), p.Renown, p.Swings, p.Crits, p.NodesBroken, p.Kills, ToTrip(p), p.Feats, p.Achievements,
+                p.Coins, p.HouseLevel, p.TorchStock, MiningRules.Belt(p), MiningRules.Prices(p));
 
         private static MiningScore ToScore(MiningProfile p) => new(p.Username, p.Renown, p.Gear, p.DeepestDepth, p.NodesBroken);
     }

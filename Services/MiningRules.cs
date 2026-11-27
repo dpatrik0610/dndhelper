@@ -13,6 +13,7 @@ namespace dndhelper.Services
         public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth, int Reach, bool Wide, bool Vein, int OreSight, int SetBonus, double Armor, bool ChainCrit);
         public sealed record Forge(int Level, string Name, int MaxTier, double Discount, Dictionary<string, long>? Cost);
         public sealed record Pet(string Key, string Name, int Tier, bool Mythic, Dictionary<string, long> Cost);
+        public sealed record House(int Level, string Name, long Cost, double SellBonus, int Belt);
         public sealed record Depth(int Number, string Name, long StoneHp, long SealHp, long MonsterHp, long MonsterDamage, long KillLoot);
         public sealed record Break(int I, int S, int C);
         public sealed record DigOutcome(Dictionary<string, long> Drops, bool Resync, bool Descended, int Cores = 0);
@@ -44,7 +45,22 @@ namespace dndhelper.Services
         public const int MaxAchievements = 300;
         private static readonly Regex FeatKey = new("^[a-zA-Z0-9_-]{1,40}$", RegexOptions.Compiled);
         public const int MaxPotions = 5;
-        public const int MaxTorches = 12;
+        public const int MaxTorchStock = 99;
+        public const long TorchPrice = 3;
+        public const long PotionPrice = 30;
+        public const long FireboltPrice = 2000;
+        public const int MossMarkup = 2;
+
+        public static readonly House[] Houses =
+        {
+            new(1, "Driftwood Shed", 0, 0, 0),
+            new(2, "Timber Cabin", 3_000, 0, 1),
+            new(3, "Stone Cottage", 60_000, 0.10, 1),
+            new(4, "Dwarven Longhouse", 1_500_000, 0.20, 2),
+            new(5, "Anvilhold Hall", 40_000_000, 0.35, 3),
+        };
+
+        public static int MaxHouse => Houses.Length;
         public const int FoxNeeds = 25;
         private const int LandingW = 7;
         private const int MaxLadders = 600;
@@ -391,33 +407,86 @@ namespace dndhelper.Services
             }
         }
 
-        private static int WareTier(int depth) => Math.Max(1, depth - 1);
-
-        public static Dictionary<string, long> FireboltCost(int depth)
-        {
-            var t = WareTier(depth);
-            return new() { [Ores[2 * t - 2].Key] = Nice(Scale(t) * 4), [Ores[2 * t - 1].Key] = Nice(Scale(t) * 3) };
-        }
-
-        public static Dictionary<string, long> PotionCost(int depth) =>
-            new() { [Ores[2 * WareTier(depth) - 2].Key] = Nice(Scale(WareTier(depth)) * 0.6) };
-
-        public static Dictionary<string, Dictionary<string, long>>? Wares(MiningProfile p)
+        public static Dictionary<string, long>? Wares(MiningProfile p)
         {
             if (p.Trip?.Trader == null) return null;
-            var wares = new Dictionary<string, Dictionary<string, long>> { ["potion"] = PotionCost(p.Trip.Depth) };
-            if (!p.Firebolt) wares["firebolt"] = FireboltCost(p.Trip.Depth);
+            var wares = new Dictionary<string, long> { ["potion"] = PotionPrice * MossMarkup, ["torch"] = TorchPrice * MossMarkup };
+            if (!p.Firebolt) wares["firebolt"] = FireboltPrice * MossMarkup;
             return wares;
         }
+
+        public static int Belt(MiningProfile p) => MaxPotions + HouseOf(p).Belt;
+
+        public static House HouseOf(MiningProfile p) => Houses[Math.Clamp(p.HouseLevel, 1, MaxHouse) - 1];
+
+        public static long SellPrice(MiningProfile p, string key) =>
+            (long)Math.Max(1, Math.Round(OreOf(key).Value * (1 + HouseOf(p).SellBonus)));
+
+        public static Dictionary<string, long> Prices(MiningProfile p) => Ores.ToDictionary(o => o.Key, o => SellPrice(p, o.Key));
 
         public static void Trade(MiningProfile p, string item)
         {
             var wares = Wares(p) ?? throw new InvalidOperationException("There's nobody down here to trade with.");
-            if (!wares.TryGetValue(item, out var cost)) throw new InvalidOperationException("Moss doesn't have that for you.");
-            if (item == "potion" && p.Potions >= MaxPotions) throw new InvalidOperationException("Your belt can't hold another potion.");
-            Pay(p, cost);
-            if (item == "firebolt") p.Firebolt = true;
-            else p.Potions++;
+            if (!wares.TryGetValue(item, out var price)) throw new InvalidOperationException("Moss doesn't have that for you.");
+            Deliver(p, item, 1, price);
+        }
+
+        public static void Buy(MiningProfile p, string item, int count)
+        {
+            AtCamp(p);
+            var price = item switch
+            {
+                "torch" => TorchPrice,
+                "potion" => PotionPrice,
+                "firebolt" => FireboltPrice,
+                _ => throw new ArgumentException("Hesk doesn't sell that."),
+            };
+            Deliver(p, item, count, price);
+        }
+
+        private static void Deliver(MiningProfile p, string item, int count, long price)
+        {
+            var room = item switch
+            {
+                "torch" => MaxTorchStock - p.TorchStock,
+                "potion" => Belt(p) - p.Potions,
+                _ => p.Firebolt ? 0 : 1,
+            };
+            if (count < 1 || count > room)
+                throw new InvalidOperationException(item switch
+                {
+                    "torch" => "Your torch bundle can't hold that many.",
+                    "potion" => "Your belt can't hold that many potions.",
+                    _ => "You already know Firebolt.",
+                });
+            PayCoins(p, price * count);
+            if (item == "torch") p.TorchStock += count;
+            else if (item == "potion") p.Potions += count;
+            else p.Firebolt = true;
+        }
+
+        private static void PayCoins(MiningProfile p, long amount)
+        {
+            if (p.Coins < amount) throw new InvalidOperationException("Your coin pouch is too light.");
+            p.Coins -= amount;
+        }
+
+        public static void Sell(MiningProfile p, string key, long amount)
+        {
+            AtCamp(p);
+            if (!OreByKey.ContainsKey(key)) throw new ArgumentException("Hesk only buys ore.");
+            var have = p.Ores.GetValueOrDefault(key);
+            if (amount < 1 || amount > have) throw new InvalidOperationException("You don't have that much of it.");
+            p.Ores[key] = have - amount;
+            p.Coins += amount * SellPrice(p, key);
+        }
+
+        public static void UpgradeHouse(MiningProfile p)
+        {
+            AtCamp(p);
+            if (p.HouseLevel >= MaxHouse) throw new InvalidOperationException("Anvilhold Hall is as grand as the isle allows.");
+            PayCoins(p, Houses[p.HouseLevel].Cost);
+            p.HouseLevel++;
         }
 
         public static void Descend(MiningProfile p, int depth, Random rng)
@@ -499,7 +568,11 @@ namespace dndhelper.Services
             foreach (var i in ladders)
                 if (i >= 0 && i < m.Length && m[i] == Open && trip.Ladders.Count < MaxLadders && !trip.Ladders.Contains(i)) trip.Ladders.Add(i);
             foreach (var i in torches)
-                if (i >= 0 && i < m.Length && m[i] == Open && trip.Torches.Count < MaxTorches && !trip.Torches.Contains(i)) trip.Torches.Add(i);
+                if (i >= 0 && i < m.Length && m[i] == Open && p.TorchStock > 0 && !trip.Torches.Contains(i))
+                {
+                    trip.Torches.Add(i);
+                    p.TorchStock--;
+                }
 
             p.KillTokens = Math.Min(KillBurst, p.KillTokens + Math.Max(0, (now - p.KillTokensAt).TotalSeconds) / KillEverySeconds);
             p.KillTokensAt = now;
