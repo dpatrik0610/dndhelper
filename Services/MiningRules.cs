@@ -37,6 +37,7 @@ namespace dndhelper.Services
         public const char Geode = '%';
         public const char Mimic = '&';
         public const double MotherlodeChance = 0.1;
+        public const int DeepFrom = 7;
         public const int MaxPotions = 5;
         public const int MaxTorches = 12;
         public const int FoxNeeds = 25;
@@ -115,9 +116,9 @@ namespace dndhelper.Services
             d, DepthNames[d - 1],
             (long)Math.Round(5 * Math.Pow(2.4, d - 1)),
             (long)Math.Round(40 * Math.Pow(2.4, d - 1)),
-            (long)Math.Round(12 * Math.Pow(2.4, d - 1)),
-            (long)Math.Round(3 * Math.Pow(2, d - 1)),
-            2 + d)).ToArray();
+            (long)Math.Round(16 * Math.Pow(2.4, d - 1) * (d >= DeepFrom ? 1.6 : 1)),
+            (long)Math.Round(4 * Math.Pow(2, d - 1) * (d >= DeepFrom ? 1.4 : 1)),
+            (long)Math.Round((2 + d) * (d >= DeepFrom ? 1.5 : 1)))).ToArray();
 
         private static readonly Dictionary<string, Ore> OreByKey = Ores.ToDictionary(o => o.Key);
         public static Ore OreOf(string key) => OreByKey[key];
