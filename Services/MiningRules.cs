@@ -9,7 +9,7 @@ namespace dndhelper.Services
     {
         public sealed record Ore(string Key, string Name, string Color, string Lore, long Hardness, long Value);
         public sealed record Slot(string Key, string Noun, string Starter, string Stat, double CostMult);
-        public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth);
+        public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth, int Reach, bool Wide);
         public sealed record Forge(int Level, string Name, int MaxTier, double Discount, Dictionary<string, long>? Cost);
         public sealed record Pet(string Key, string Name, int Tier, bool Mythic, Dictionary<string, long> Cost);
         public sealed record Depth(int Number, string Name, long StoneHp, long SealHp, long MonsterHp, long MonsterDamage, long KillLoot);
@@ -139,7 +139,9 @@ namespace dndhelper.Services
                 Luck: 0.07 * T("charm"),
                 Yield: 1 + 0.25 * T("satchel"),
                 Capacity: 60 + 40 * T("satchel"),
-                MaxDepth: Math.Min(MaxDepth, T("pickaxe") + 1));
+                MaxDepth: Math.Min(MaxDepth, T("pickaxe") + 1),
+                Reach: T("pickaxe") >= 6 ? 2 : 1,
+                Wide: T("pickaxe") >= 9);
         }
 
         public static long CritHit(Stats s) => (long)Math.Round(s.Power * s.CritMult);
@@ -360,10 +362,11 @@ namespace dndhelper.Services
             var m = trip.Map.ToCharArray();
             var drops = new Dictionary<string, long>();
             var resync = false;
+            var area = st.Wide ? 4.0 : 1.0;
 
             foreach (var b in breaks)
             {
-                var ok = b.I >= 0 && b.I < m.Length && b.S >= 1 && b.C >= 0 && b.C <= b.S && b.S <= p.Tokens;
+                var ok = b.I >= 0 && b.I < m.Length && b.S >= 1 && b.C >= 0 && b.C <= b.S && b.S / area <= p.Tokens;
                 var cell = ok ? m[b.I] : Bedrock;
                 ok = ok && cell != Bedrock && cell != Open && cell != Mimic && BordersOpen(m, b.I)
                     && (b.S - b.C) * st.Power + b.C * CritHit(st) >= HpOf(cell, trip.Depth)
@@ -373,7 +376,7 @@ namespace dndhelper.Services
                     resync = true;
                     break;
                 }
-                p.Tokens -= b.S;
+                p.Tokens -= b.S / area;
                 p.Swings += b.S;
                 p.Crits += b.C;
                 m[b.I] = Open;
