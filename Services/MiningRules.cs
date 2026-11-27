@@ -9,7 +9,7 @@ namespace dndhelper.Services
     {
         public sealed record Ore(string Key, string Name, string Color, string Lore, long Hardness, long Value);
         public sealed record Slot(string Key, string Noun, string Starter, string Stat, double CostMult);
-        public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth, int Reach, bool Wide, bool Vein, int OreSight);
+        public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth, int Reach, bool Wide, bool Vein, int OreSight, int SetBonus, double Armor);
         public sealed record Forge(int Level, string Name, int MaxTier, double Discount, Dictionary<string, long>? Cost);
         public sealed record Pet(string Key, string Name, int Tier, bool Mythic, Dictionary<string, long> Cost);
         public sealed record Depth(int Number, string Name, long StoneHp, long SealHp, long MonsterHp, long MonsterDamage, long KillLoot);
@@ -129,21 +129,25 @@ namespace dndhelper.Services
         public static Stats StatsFor(IReadOnlyDictionary<string, int> gear)
         {
             int T(string s) => TierOf(gear, s);
+            var tiers = Slots.Select(s => T(s.Key)).Distinct().ToList();
+            var set = tiers.Count == 1 ? tiers[0] : 0;
             return new Stats(
                 Power: (long)Math.Round(3 * Math.Pow(2.4, T("pickaxe"))),
-                SwingMs: 650 - 35 * T("gauntlets"),
-                Light: Math.Round(2.2 + 0.3 * T("helm"), 2),
+                SwingMs: 650 - 35 * T("gauntlets") - (set == 5 ? 40 : 0),
+                Light: Math.Round(2.2 + 0.3 * T("helm") + (set == 1 ? 0.5 : set == 10 ? 1 : 0), 2),
                 MaxHp: 20L << T("helm"),
-                CritZone: 0.12 + 0.025 * T("charm"),
+                CritZone: 0.12 + 0.025 * T("charm") + (set == 4 ? 0.05 : 0),
                 CritMult: 2 + 0.25 * T("charm"),
-                Luck: 0.07 * T("charm"),
-                Yield: 1 + 0.25 * T("satchel"),
+                Luck: 0.07 * T("charm") + (set == 3 ? 0.1 : 0),
+                Yield: 1 + 0.25 * T("satchel") + (set == 10 ? 0.5 : 0),
                 Capacity: 60 + 40 * T("satchel"),
                 MaxDepth: Math.Min(MaxDepth, T("pickaxe") + 1),
                 Reach: T("pickaxe") >= 6 ? 2 : 1,
                 Wide: T("pickaxe") >= 9,
                 Vein: T("pickaxe") >= 10,
-                OreSight: T("helm") >= 7 ? T("helm") - 4 : 0);
+                OreSight: T("helm") >= 7 ? T("helm") - 4 : 0,
+                SetBonus: set,
+                Armor: set == 9 ? 0.3 : set == 2 ? 0.15 : 0);
         }
 
         public static long CritHit(Stats s) => (long)Math.Round(s.Power * s.CritMult);
