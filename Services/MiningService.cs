@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 
 namespace dndhelper.Services
 {
-    public record MiningTripState(int Depth, string Map, List<int> Ladders, List<int> Torches, Dictionary<string, long> Satchel, int? Trader, int? Motherlode, Dictionary<string, long>? Wares, List<string> Boons, Dictionary<string, long> Pile);
+    public record MiningTripState(int Depth, string Map, List<int> Ladders, List<int> Torches, Dictionary<string, long> Satchel, int? Trader, int? Motherlode, Dictionary<string, long>? Wares, List<string> Boons, Dictionary<string, long> Pile, double? Hp, int? Pos);
     public record MiningState(
         Dictionary<string, long> Ores, Dictionary<string, long> Mined, Dictionary<string, int> Gear, int ForgeLevel,
         List<string> Pets, string? Pet, List<int> Pages, bool Firebolt, int Potions, bool FoxRevealed, int DeepestDepth, MiningRules.Stats Stats,
@@ -18,7 +18,7 @@ namespace dndhelper.Services
         Dictionary<string, long> Feats, List<string> Achievements,
         long Coins, int HouseLevel, int TorchStock, int Belt, Dictionary<string, long> Prices);
     public record MiningDigRequest(List<MiningRules.Break>? Breaks, List<int>? Ladders, List<int>? Torches, int Kills, List<int>? Mimics, int Drank,
-        Dictionary<string, long>? Feats = null, List<string>? Unlocked = null, int Salamanders = 0);
+        Dictionary<string, long>? Feats = null, List<string>? Unlocked = null, int Salamanders = 0, double? Hp = null, int? Pos = null);
     public record MiningFeatsRequest(Dictionary<string, long>? Feats, List<string>? Unlocked);
     public record MiningDigResult(Dictionary<string, long> Satchel, Dictionary<string, long> Drops, int DeepestDepth, MiningTripState? Trip, int Cores = 0, List<MiningRules.LootFind>? Loot = null, int Diamonds = 0, Dictionary<string, long>? Pile = null);
     public record MiningTier(int Tier, string Name, Dictionary<string, long>? Cost, MiningRules.Stats Stats);
@@ -79,6 +79,7 @@ namespace dndhelper.Services
             MiningRules.RecordFeats(p, request.Feats, request.Unlocked);
             var outcome = MiningRules.Dig(p, request.Breaks ?? new(), request.Ladders ?? new(), request.Torches ?? new(),
                 request.Kills, request.Mimics ?? new(), request.Drank, DateTime.UtcNow, Random.Shared, request.Salamanders);
+            if (!outcome.Descended) MiningRules.Vitals(p, request.Hp, request.Pos);
             await SaveAsync(p);
             if (outcome.Descended) _logger.Information("Mining: {Username} broke through to depth {Depth}", p.Username, p.Trip!.Depth);
             return new MiningDigResult(p.Trip!.Satchel, outcome.Drops, p.DeepestDepth,
@@ -196,7 +197,7 @@ namespace dndhelper.Services
         }
 
         private static MiningTripState? ToTrip(MiningProfile p) =>
-            p.Trip is not { } t ? null : new MiningTripState(t.Depth, t.Map, t.Ladders, t.Torches, t.Satchel, t.Trader, t.Motherlode, MiningRules.Wares(p), t.Boons, t.Pile);
+            p.Trip is not { } t ? null : new MiningTripState(t.Depth, t.Map, t.Ladders, t.Torches, t.Satchel, t.Trader, t.Motherlode, MiningRules.Wares(p), t.Boons, t.Pile, t.Hp, t.Pos);
 
         private static MiningState ToState(MiningProfile p) =>
             new(p.Ores, p.Mined, p.Gear, p.ForgeLevel, p.Pets, p.Pet, p.Pages, p.Firebolt, p.Potions, MiningRules.FoxRevealed(p), p.DeepestDepth,

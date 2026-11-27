@@ -704,6 +704,13 @@ namespace dndhelper.Services
             finds.Add(new LootFind(cell, got));
         }
 
+        public static void Vitals(MiningProfile p, double? hp, int? pos)
+        {
+            var trip = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");
+            if (hp is { } h && double.IsFinite(h)) trip.Hp = Math.Clamp(h, 0, StatsFor(p.Gear).MaxHp);
+            if (pos is { } i && i >= 0 && i < trip.Map.Length && trip.Map[i] == Open) trip.Pos = i;
+        }
+
         public static void Bank(MiningProfile p, bool fainted)
         {
             var trip = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");

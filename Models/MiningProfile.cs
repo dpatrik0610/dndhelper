@@ -53,5 +53,7 @@ namespace dndhelper.Models
         public Dictionary<string, long> Satchel { get; set; } = new();
         public Dictionary<string, long> Pile { get; set; } = new();
         public List<string> Boons { get; set; } = new();
+        public double? Hp { get; set; }
+        public int? Pos { get; set; }
     }
 }
