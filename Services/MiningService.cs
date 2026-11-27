@@ -27,7 +27,7 @@ namespace dndhelper.Services
         MiningRules.Ore[] Ores, List<MiningSlotInfo> Slots, MiningRules.Forge[] Forges, MiningRules.Pet[] Pets,
         MiningRules.Depth[] Depths, int MapW, int MapH, int LiftX, int LiftY, int FoxNeeds,
         MiningRules.House[] Houses, int MaxTorchStock, long TorchPrice, long PotionPrice, long FireboltPrice);
-    public record MiningScore(string Username, long Renown, Dictionary<string, int> Gear, int DeepestDepth, long NodesBroken, int ForgeLevel, int HouseLevel);
+    public record MiningScore(string Username, long Renown, Dictionary<string, int> Gear, int DeepestDepth, long NodesBroken, int ForgeLevel, int HouseLevel, long Coins);
 
     public class MiningService
     {
@@ -101,14 +101,14 @@ namespace dndhelper.Services
         public Task<MiningState> BuyPetAsync(string userId, string username, string key) =>
             UpdateAsync(userId, username, p => MiningRules.BuyPet(p, key));
 
-        public Task<MiningState> TradeAsync(string userId, string username, string item) =>
-            UpdateAsync(userId, username, p => MiningRules.Trade(p, item));
+        public Task<(MiningState State, MiningScore Score)> TradeAsync(string userId, string username, string item) =>
+            UpdateScoredAsync(userId, username, p => MiningRules.Trade(p, item));
 
-        public Task<MiningState> BuyAsync(string userId, string username, string item, int count) =>
-            UpdateAsync(userId, username, p => MiningRules.Buy(p, item, count));
+        public Task<(MiningState State, MiningScore Score)> BuyAsync(string userId, string username, string item, int count) =>
+            UpdateScoredAsync(userId, username, p => MiningRules.Buy(p, item, count));
 
-        public Task<MiningState> SellAsync(string userId, string username, string key, long amount) =>
-            UpdateAsync(userId, username, p => MiningRules.Sell(p, key, amount));
+        public Task<(MiningState State, MiningScore Score)> SellAsync(string userId, string username, string key, long amount) =>
+            UpdateScoredAsync(userId, username, p => MiningRules.Sell(p, key, amount));
 
         public Task<(MiningState State, MiningScore Score)> UpgradeHouseAsync(string userId, string username) =>
             UpdateScoredAsync(userId, username, MiningRules.UpgradeHouse);
@@ -188,6 +188,6 @@ namespace dndhelper.Services
                 MiningRules.StatsFor(p.Gear), p.Renown, p.Swings, p.Crits, p.NodesBroken, p.Kills, ToTrip(p), p.Feats, p.Achievements,
                 p.Coins, p.HouseLevel, p.TorchStock, MiningRules.Belt(p), MiningRules.Prices(p));
 
-        private static MiningScore ToScore(MiningProfile p) => new(p.Username, p.Renown, p.Gear, p.DeepestDepth, p.NodesBroken, p.ForgeLevel, p.HouseLevel);
+        private static MiningScore ToScore(MiningProfile p) => new(p.Username, p.Renown, p.Gear, p.DeepestDepth, p.NodesBroken, p.ForgeLevel, p.HouseLevel, p.Coins);
     }
 }
