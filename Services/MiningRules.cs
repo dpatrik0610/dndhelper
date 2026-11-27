@@ -10,7 +10,7 @@ namespace dndhelper.Services
     {
         public sealed record Ore(string Key, string Name, string Color, string Lore, long Hardness, long Value);
         public sealed record Slot(string Key, string Noun, string Starter, string Stat, double CostMult);
-        public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth, int Reach, bool Wide, bool Vein, int OreSight, int SetBonus, double Armor, bool ChainCrit);
+        public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth, int Reach, bool Wide, bool Vein, int OreSight, int SetBonus, double Armor, bool ChainCrit, double DashMult, int DashTiles, int DashMs);
         public sealed record Forge(int Level, string Name, int MaxTier, double Discount, Dictionary<string, long>? Cost);
         public sealed record Pet(string Key, string Name, int Tier, bool Mythic, Dictionary<string, long> Cost);
         public sealed record House(int Level, string Name, long Cost, double SellBonus, int Belt);
@@ -120,7 +120,10 @@ namespace dndhelper.Services
             new("helm", "Lantern Helm", "Candle Cap", "Light radius and health", 1.0),
             new("charm", "Strike Charm", "Lucky Pebble", "Crit chance, crit damage and luck for rarer ore", 1.0),
             new("satchel", "Satchel", "Torn Sack", "Ore per block and how much you can carry", 1.0),
+            new("boots", "Boots", "Worn Shoes", "Dash damage, how far you dash and how fast it recharges", 1.0),
         };
+
+        public const string Boots = "boots";
 
         private static readonly string?[] SetNames =
             { null, "Copper", "Iron", "Gold", "Cold Iron", "Darksteel", "Byeshk", "Flametouched Iron", "Mithral", "Adamantine", "Starmetal" };
@@ -176,7 +179,7 @@ namespace dndhelper.Services
         public static Stats StatsFor(IReadOnlyDictionary<string, int> gear)
         {
             int T(string s) => TierOf(gear, s);
-            var tiers = Slots.Select(s => T(s.Key)).Distinct().ToList();
+            var tiers = Slots.Where(s => s.Key != Boots).Select(s => T(s.Key)).Distinct().ToList();
             var set = tiers.Count == 1 ? tiers[0] : 0;
             return new Stats(
                 Power: (long)Math.Round(3 * Math.Pow(2.4, T("pickaxe"))),
@@ -195,7 +198,10 @@ namespace dndhelper.Services
                 OreSight: T("helm") >= 7 ? T("helm") - 4 : 0,
                 SetBonus: set,
                 Armor: (set == 9 ? 0.3 : set == 2 ? 0.15 : 0) + (T("gauntlets") >= 2 ? 0.01 * T("gauntlets") : 0),
-                ChainCrit: T("charm") >= 8);
+                ChainCrit: T("charm") >= 8,
+                DashMult: Math.Round(1 + 0.2 * T(Boots), 2),
+                DashTiles: 2 + (T(Boots) >= 4 ? 1 : 0) + (T(Boots) >= 8 ? 1 : 0) + (set == 8 ? 1 : 0),
+                DashMs: Math.Max(400, 1200 - 40 * T(Boots) - (set == 5 ? 400 : 0)));
         }
 
         public static long CritHit(Stats s) => (long)Math.Round(s.Power * s.CritMult);
@@ -234,11 +240,12 @@ namespace dndhelper.Services
             ["helm"] = new[] { (0, 1.6), (1, 0.8), (4, 1.8) },
             ["charm"] = new[] { (0, 2.2), (3, 1.0) },
             ["satchel"] = new[] { (2, 2.4), (3, 2.0), (1, 0.6) },
+            ["boots"] = new[] { (1, 1.6), (0, 1.2), (2, 1.0) },
         };
 
         private static readonly Dictionary<string, long> CoreNeeds = new()
         {
-            ["pickaxe"] = 6, ["gauntlets"] = 4, ["helm"] = 4, ["charm"] = 5, ["satchel"] = 3,
+            ["pickaxe"] = 6, ["gauntlets"] = 4, ["helm"] = 4, ["charm"] = 5, ["satchel"] = 3, ["boots"] = 4,
         };
 
         public static Dictionary<string, long> Cost(string slot, int tier)
@@ -752,11 +759,25 @@ namespace dndhelper.Services
         {
             AtCamp(p);
             if (Slots.All(s => s.Key != slot)) throw new ArgumentException("Unknown gear slot.");
-            var next = TierOf(p.Gear, slot) + 1;
+            var next = Best(p, slot) + 1;
             if (next > MaxTier) throw new InvalidOperationException("That piece is already as good as it gets.");
             if (next > Forges[p.ForgeLevel - 1].MaxTier) throw new InvalidOperationException("Your forge doesn't burn hot enough for that metal. Upgrade it first.");
             Pay(p, Discounted(Cost(slot, next), p.ForgeLevel));
+            p.Forged[slot] = next;
             p.Gear[slot] = next;
+        }
+
+        public static int Best(MiningProfile p, string slot) => Math.Max(TierOf(p.Forged, slot), TierOf(p.Gear, slot));
+
+        public static Dictionary<string, int> BestGear(MiningProfile p) => Slots.ToDictionary(s => s.Key, s => Best(p, s.Key));
+
+        public static void Equip(MiningProfile p, string slot, int tier)
+        {
+            AtCamp(p);
+            if (Slots.All(s => s.Key != slot)) throw new ArgumentException("Unknown gear slot.");
+            if (tier < 0 || tier > Best(p, slot)) throw new InvalidOperationException("You haven't forged that one.");
+            p.Forged[slot] = Best(p, slot);
+            p.Gear[slot] = tier;
         }
 
         public const int ForgeGen = 1;

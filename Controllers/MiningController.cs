@@ -84,6 +84,9 @@ namespace dndhelper.Controllers
             return Ok(state);
         }
 
+        [HttpPost("me/equip/{slot}/{tier:int}")]
+        public async Task<ActionResult<MiningState>> Equip(string slot, int tier) => Ok(await _mining.EquipAsync(UserId, Username, slot, tier));
+
         [HttpPost("me/follow/{key}")]
         public async Task<ActionResult<MiningState>> Follow(string key) =>
             Ok(await _mining.FollowAsync(UserId, Username, key == "none" ? null : key));
