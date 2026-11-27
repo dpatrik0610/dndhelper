@@ -136,7 +136,7 @@ namespace dndhelper.Services
                 SwingMs: 650 - 35 * T("gauntlets") - (set == 5 ? 40 : 0),
                 Light: Math.Round(2.2 + 0.3 * T("helm") + (set == 1 ? 0.5 : set == 10 ? 1 : 0), 2),
                 MaxHp: 20L << T("helm"),
-                CritZone: 0.12 + 0.025 * T("charm") + (set == 4 ? 0.05 : 0),
+                CritZone: T("charm") == 0 ? 0 : 0.12 + 0.025 * T("charm") + (set == 4 ? 0.05 : 0),
                 CritMult: 2 + 0.25 * T("charm"),
                 Luck: 0.07 * T("charm") + (set == 3 ? 0.1 : 0),
                 Yield: 1 + 0.25 * T("satchel") + (set == 10 ? 0.5 : 0),
@@ -373,7 +373,7 @@ namespace dndhelper.Services
 
             foreach (var b in breaks)
             {
-                var ok = b.I >= 0 && b.I < m.Length && b.S >= 1 && b.C >= 0 && b.C <= b.S && b.S / area <= p.Tokens;
+                var ok = b.I >= 0 && b.I < m.Length && b.S >= 1 && b.C >= 0 && b.C <= b.S && (b.C == 0 || st.CritZone > 0) && b.S / area <= p.Tokens;
                 var cell = ok ? m[b.I] : Bedrock;
                 ok = ok && cell != Bedrock && cell != Open && cell != Mimic && BordersOpen(m, b.I)
                     && (b.S - b.C) * st.Power + b.C * CritHit(st) >= HpOf(cell, trip.Depth)
