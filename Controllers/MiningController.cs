@@ -62,6 +62,10 @@ namespace dndhelper.Controllers
         [HttpPost("me/trade/{item}")]
         public async Task<ActionResult<MiningState>> Trade(string item) => Ok(await _mining.TradeAsync(UserId, Username, item));
 
+        [HttpPost("me/feats")]
+        public async Task<ActionResult<MiningState>> Feats([FromBody] MiningFeatsRequest request) =>
+            Ok(await _mining.RecordFeatsAsync(UserId, Username, request));
+
         [HttpPost("me/follow/{key}")]
         public async Task<ActionResult<MiningState>> Follow(string key) =>
             Ok(await _mining.FollowAsync(UserId, Username, key == "none" ? null : key));

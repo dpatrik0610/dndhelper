@@ -2,6 +2,7 @@ using dndhelper.Models;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace dndhelper.Services
 {
@@ -38,6 +39,10 @@ namespace dndhelper.Services
         public const char Mimic = '&';
         public const double MotherlodeChance = 0.1;
         public const int DeepFrom = 7;
+        public const int MaxFeatKinds = 200;
+        public const long MaxFeatStep = 1000;
+        public const int MaxAchievements = 300;
+        private static readonly Regex FeatKey = new("^[a-zA-Z0-9_-]{1,40}$", RegexOptions.Compiled);
         public const int MaxPotions = 5;
         public const int MaxTorches = 12;
         public const int FoxNeeds = 25;
@@ -513,6 +518,19 @@ namespace dndhelper.Services
             if (p.ForgeLevel >= MaxForge) throw new InvalidOperationException("The Starfall Forge is as hot as fire gets.");
             Pay(p, Forges[p.ForgeLevel].Cost!);
             p.ForgeLevel++;
+        }
+
+        public static void RecordFeats(MiningProfile p, IReadOnlyDictionary<string, long>? counts, IReadOnlyList<string>? unlocked)
+        {
+            foreach (var (key, n) in counts ?? new Dictionary<string, long>())
+            {
+                if (n <= 0 || !FeatKey.IsMatch(key)) continue;
+                if (!p.Feats.ContainsKey(key) && p.Feats.Count >= MaxFeatKinds) continue;
+                p.Feats[key] = p.Feats.GetValueOrDefault(key) + Math.Min(n, MaxFeatStep);
+            }
+            foreach (var id in unlocked ?? Array.Empty<string>())
+                if (FeatKey.IsMatch(id) && !p.Achievements.Contains(id) && p.Achievements.Count < MaxAchievements)
+                    p.Achievements.Add(id);
         }
 
         public static bool FoxRevealed(MiningProfile p) =>

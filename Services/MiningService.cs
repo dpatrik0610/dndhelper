@@ -14,8 +14,11 @@ namespace dndhelper.Services
     public record MiningState(
         Dictionary<string, long> Ores, Dictionary<string, long> Mined, Dictionary<string, int> Gear, int ForgeLevel,
         List<string> Pets, string? Pet, List<int> Pages, bool Firebolt, int Potions, bool FoxRevealed, int DeepestDepth, MiningRules.Stats Stats,
-        long Renown, long Swings, long Crits, long NodesBroken, long Kills, MiningTripState? Trip);
-    public record MiningDigRequest(List<MiningRules.Break>? Breaks, List<int>? Ladders, List<int>? Torches, int Kills, List<int>? Mimics, int Drank);
+        long Renown, long Swings, long Crits, long NodesBroken, long Kills, MiningTripState? Trip,
+        Dictionary<string, long> Feats, List<string> Achievements);
+    public record MiningDigRequest(List<MiningRules.Break>? Breaks, List<int>? Ladders, List<int>? Torches, int Kills, List<int>? Mimics, int Drank,
+        Dictionary<string, long>? Feats = null, List<string>? Unlocked = null);
+    public record MiningFeatsRequest(Dictionary<string, long>? Feats, List<string>? Unlocked);
     public record MiningDigResult(Dictionary<string, long> Satchel, Dictionary<string, long> Drops, int DeepestDepth, MiningTripState? Trip);
     public record MiningTier(int Tier, string Name, Dictionary<string, long>? Cost, MiningRules.Stats Stats);
     public record MiningSlotInfo(string Key, string Noun, string Stat, List<MiningTier> Tiers);
@@ -70,6 +73,7 @@ namespace dndhelper.Services
         public async Task<MiningDigResult> DigAsync(string userId, string username, MiningDigRequest request)
         {
             var p = await LoadAsync(userId, username);
+            MiningRules.RecordFeats(p, request.Feats, request.Unlocked);
             var outcome = MiningRules.Dig(p, request.Breaks ?? new(), request.Ladders ?? new(), request.Torches ?? new(),
                 request.Kills, request.Mimics ?? new(), request.Drank, DateTime.UtcNow, Random.Shared);
             await SaveAsync(p);
@@ -101,6 +105,15 @@ namespace dndhelper.Services
 
         public Task<MiningState> TradeAsync(string userId, string username, string item) =>
             UpdateAsync(userId, username, p => MiningRules.Trade(p, item));
+
+        public async Task<MiningState> RecordFeatsAsync(string userId, string username, MiningFeatsRequest request)
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                try { return await UpdateAsync(userId, username, p => MiningRules.RecordFeats(p, request.Feats, request.Unlocked)); }
+                catch (ConcurrencyException) when (attempt < 2) { }
+            }
+        }
 
         public Task<MiningState> FollowAsync(string userId, string username, string? key) =>
             UpdateAsync(userId, username, p => MiningRules.Follow(p, key));
@@ -154,7 +167,7 @@ namespace dndhelper.Services
 
         private static MiningState ToState(MiningProfile p) =>
             new(p.Ores, p.Mined, p.Gear, p.ForgeLevel, p.Pets, p.Pet, p.Pages, p.Firebolt, p.Potions, MiningRules.FoxRevealed(p), p.DeepestDepth,
-                MiningRules.StatsFor(p.Gear), p.Renown, p.Swings, p.Crits, p.NodesBroken, p.Kills, ToTrip(p));
+                MiningRules.StatsFor(p.Gear), p.Renown, p.Swings, p.Crits, p.NodesBroken, p.Kills, ToTrip(p), p.Feats, p.Achievements);
 
         private static MiningScore ToScore(MiningProfile p) => new(p.Username, p.Renown, p.Gear, p.DeepestDepth, p.NodesBroken);
     }

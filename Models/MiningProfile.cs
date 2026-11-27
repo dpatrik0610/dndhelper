@@ -32,6 +32,8 @@ namespace dndhelper.Models
         public long NodesBroken { get; set; }
         public long Kills { get; set; }
         public int DeepestDepth { get; set; } = 1;
+        public Dictionary<string, long> Feats { get; set; } = new();
+        public List<string> Achievements { get; set; } = new();
         public int Version { get; set; }
         public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     }
