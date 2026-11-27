@@ -9,7 +9,7 @@ namespace dndhelper.Services
     {
         public sealed record Ore(string Key, string Name, string Color, string Lore, long Hardness, long Value);
         public sealed record Slot(string Key, string Noun, string Starter, string Stat, double CostMult);
-        public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth, int Reach, bool Wide, bool Vein, int OreSight, int SetBonus, double Armor);
+        public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth, int Reach, bool Wide, bool Vein, int OreSight, int SetBonus, double Armor, bool ChainCrit);
         public sealed record Forge(int Level, string Name, int MaxTier, double Discount, Dictionary<string, long>? Cost);
         public sealed record Pet(string Key, string Name, int Tier, bool Mythic, Dictionary<string, long> Cost);
         public sealed record Depth(int Number, string Name, long StoneHp, long SealHp, long MonsterHp, long MonsterDamage, long KillLoot);
@@ -147,7 +147,8 @@ namespace dndhelper.Services
                 Vein: T("pickaxe") >= 10,
                 OreSight: T("helm") >= 7 ? T("helm") - 4 : 0,
                 SetBonus: set,
-                Armor: set == 9 ? 0.3 : set == 2 ? 0.15 : 0);
+                Armor: set == 9 ? 0.3 : set == 2 ? 0.15 : 0,
+                ChainCrit: T("charm") >= 8);
         }
 
         public static long CritHit(Stats s) => (long)Math.Round(s.Power * s.CritMult);
@@ -368,7 +369,7 @@ namespace dndhelper.Services
             var m = trip.Map.ToCharArray();
             var drops = new Dictionary<string, long>();
             var resync = false;
-            var area = 1.0 + (st.Wide ? 3 : 0) + (st.Vein ? 3 : 0);
+            var area = 1.0 + (st.Wide ? 3 : 0) + (st.Vein ? 3 : 0) + (st.ChainCrit ? 1 : 0);
 
             foreach (var b in breaks)
             {
