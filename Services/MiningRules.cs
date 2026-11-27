@@ -220,6 +220,20 @@ namespace dndhelper.Services
         public static char OreChar(int index) => (char)('A' + index);
         public static int OreIndex(char c) => c >= 'A' && c < 'A' + Ores.Length ? c - 'A' : -1;
 
+        public static int MinSwings(char cell) => cell switch
+        {
+            Stone => 2,
+            Chest or IronChest or Ledger => 4,
+            GildedChest or Geode or Seal => 5,
+            _ => 3,
+        };
+
+        public static long Dealt(Stats st, char cell, int depth, long swings, long crits)
+        {
+            var cap = (HpOf(cell, depth) + MinSwings(cell) - 1) / MinSwings(cell);
+            return (swings - crits) * Math.Min(st.Power, cap) + crits * Math.Min(CritHit(st), cap * 2);
+        }
+
         public static long HpOf(char cell, int depth) => cell switch
         {
             Stone => Depths[depth - 1].StoneHp,
@@ -414,7 +428,7 @@ namespace dndhelper.Services
                 var ok = b.I >= 0 && b.I < m.Length && b.S >= 1 && b.C >= 0 && b.C <= b.S && (b.C == 0 || st.CritZone > 0) && b.S / area <= p.Tokens;
                 var cell = ok ? m[b.I] : Bedrock;
                 ok = ok && cell != Bedrock && cell != Open && cell != Mimic && BordersOpen(m, b.I)
-                    && (b.S - b.C) * st.Power + b.C * CritHit(st) >= HpOf(cell, trip.Depth)
+                    && Dealt(st, cell, trip.Depth, b.S, b.C) >= HpOf(cell, trip.Depth)
                     && (cell != Seal || TierOf(p.Gear, "pickaxe") >= trip.Depth);
                 if (!ok)
                 {
