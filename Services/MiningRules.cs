@@ -9,7 +9,7 @@ namespace dndhelper.Services
     {
         public sealed record Ore(string Key, string Name, string Color, string Lore, long Hardness, long Value);
         public sealed record Slot(string Key, string Noun, string Starter, string Stat, double CostMult);
-        public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth, int Reach, bool Wide);
+        public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth, int Reach, bool Wide, bool Vein);
         public sealed record Forge(int Level, string Name, int MaxTier, double Discount, Dictionary<string, long>? Cost);
         public sealed record Pet(string Key, string Name, int Tier, bool Mythic, Dictionary<string, long> Cost);
         public sealed record Depth(int Number, string Name, long StoneHp, long SealHp, long MonsterHp, long MonsterDamage, long KillLoot);
@@ -141,7 +141,8 @@ namespace dndhelper.Services
                 Capacity: 60 + 40 * T("satchel"),
                 MaxDepth: Math.Min(MaxDepth, T("pickaxe") + 1),
                 Reach: T("pickaxe") >= 6 ? 2 : 1,
-                Wide: T("pickaxe") >= 9);
+                Wide: T("pickaxe") >= 9,
+                Vein: T("pickaxe") >= 10);
         }
 
         public static long CritHit(Stats s) => (long)Math.Round(s.Power * s.CritMult);
@@ -362,7 +363,7 @@ namespace dndhelper.Services
             var m = trip.Map.ToCharArray();
             var drops = new Dictionary<string, long>();
             var resync = false;
-            var area = st.Wide ? 4.0 : 1.0;
+            var area = 1.0 + (st.Wide ? 3 : 0) + (st.Vein ? 3 : 0);
 
             foreach (var b in breaks)
             {
