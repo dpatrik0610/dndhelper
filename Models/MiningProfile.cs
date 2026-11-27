@@ -43,6 +43,7 @@ namespace dndhelper.Models
         public List<int> Ladders { get; set; } = new();
         public List<int> Torches { get; set; } = new();
         public int? Trader { get; set; }
+        public int? Motherlode { get; set; }
         public Dictionary<string, long> Satchel { get; set; } = new();
     }
 }

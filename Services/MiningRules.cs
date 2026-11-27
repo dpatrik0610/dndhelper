@@ -32,7 +32,11 @@ namespace dndhelper.Services
         public const char Stone = '0';
         public const char Ledger = '*';
         public const char Chest = '$';
+        public const char IronChest = '+';
+        public const char GildedChest = '^';
+        public const char Geode = '%';
         public const char Mimic = '&';
+        public const double MotherlodeChance = 0.1;
         public const int MaxPotions = 5;
         public const int FoxNeeds = 25;
         private const int LandingW = 7;
@@ -216,10 +220,13 @@ namespace dndhelper.Services
             Seal => Depths[depth - 1].SealHp,
             Ledger => Depths[depth - 1].StoneHp * 6,
             Chest => Depths[depth - 1].StoneHp * 3,
+            IronChest => Depths[depth - 1].StoneHp * 4,
+            GildedChest => Depths[depth - 1].StoneHp * 6,
+            Geode => Depths[depth - 1].StoneHp * 5,
             _ => OreIndex(cell) is var i and >= 0 ? Ores[i].Hardness : 0,
         };
 
-        public static string Generate(int depth, double luck, Random rng, bool ledger = false)
+        public static (string Map, int? Motherlode) Generate(int depth, double luck, Random rng, bool ledger = false)
         {
             var m = new char[MapW * MapH];
             for (var y = 0; y < MapH; y++)
@@ -265,8 +272,31 @@ namespace dndhelper.Services
             {
                 var k = rng.Next(4, MapH - 3) * MapW + rng.Next(10, MapW - 2);
                 if (m[k] != Open || m[k + MapW] == Open) continue;
-                m[k] = depth >= 2 && rng.NextDouble() < 0.12 ? Mimic : Chest;
+                var roll = rng.NextDouble();
+                m[k] = depth >= 2 && roll < 0.12 ? Mimic : roll < 0.2 ? GildedChest : roll < 0.45 ? IronChest : Chest;
                 chests--;
+            }
+
+            for (int geodes = (rng.NextDouble() < 0.55 ? 1 : 0) + (rng.NextDouble() < 0.15 ? 1 : 0), tries = 0; geodes > 0 && tries < 500; tries++)
+            {
+                var k = rng.Next(8, MapH - 3) * MapW + rng.Next(10, MapW - 2);
+                if (m[k] != Stone) continue;
+                m[k] = Geode;
+                geodes--;
+            }
+
+            int? motherlode = null;
+            if (rng.NextDouble() < MotherlodeChance)
+            {
+                int cx = rng.Next(14, MapW - 6), cy = rng.Next(12, MapH - 6);
+                var rich = OreChar(Window(depth).Hi);
+                for (var y = cy - 3; y <= cy + 3; y++)
+                    for (var x = cx - 4; x <= cx + 4; x++)
+                    {
+                        var k = y * MapW + x;
+                        if ((x - cx) * (x - cx) / 16.0 + (y - cy) * (y - cy) / 7.0 <= 1 && (m[k] == Stone || OreIndex(m[k]) >= 0)) m[k] = rich;
+                    }
+                motherlode = cy * MapW + cx;
             }
 
             for (var y = 1; y <= LiftY; y++)
@@ -280,7 +310,7 @@ namespace dndhelper.Services
                 m[k] = Ledger;
                 break;
             }
-            return new string(m);
+            return (new string(m), motherlode);
         }
 
         private static bool BordersOpen(char[] m, int i)
@@ -293,10 +323,12 @@ namespace dndhelper.Services
 
         public static void StartTrip(MiningProfile p, int depth, Random rng, Dictionary<string, long>? satchel = null)
         {
+            var (layout, motherlode) = Generate(depth, StatsFor(p.Gear).Luck, rng, !p.Pages.Contains(depth));
             p.Trip = new MiningTrip
             {
                 Depth = depth,
-                Map = Generate(depth, StatsFor(p.Gear).Luck, rng, !p.Pages.Contains(depth)),
+                Map = layout,
+                Motherlode = motherlode,
                 Satchel = satchel ?? new Dictionary<string, long>(),
             };
             if (depth < 2 || rng.NextDouble() >= 0.35) return;
@@ -396,6 +428,9 @@ namespace dndhelper.Services
                 }
                 if (cell == Ledger && !p.Pages.Contains(trip.Depth)) p.Pages.Add(trip.Depth);
                 if (cell == Chest) Loot(p, drops, trip.Depth, st.Luck + 0.25, 3, depth.KillLoot * 2, rng);
+                if (cell == IronChest) Loot(p, drops, trip.Depth, st.Luck + 0.4, 4, depth.KillLoot * 3, rng);
+                if (cell == GildedChest) Loot(p, drops, trip.Depth, st.Luck + 0.7, 5, depth.KillLoot * 4, rng);
+                if (cell == Geode) Loot(p, drops, trip.Depth, st.Luck + 0.5, 6, depth.KillLoot * 2, rng);
                 var ore = OreIndex(cell);
                 if (ore < 0) continue;
                 p.NodesBroken++;
