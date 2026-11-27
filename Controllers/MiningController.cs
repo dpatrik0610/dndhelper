@@ -70,8 +70,12 @@ namespace dndhelper.Controllers
         public Task<ActionResult<MiningState>> House() => Scored(_mining.UpgradeHouseAsync(UserId, Username));
 
         [HttpPost("me/feats")]
-        public async Task<ActionResult<MiningState>> Feats([FromBody] MiningFeatsRequest request) =>
-            Ok(await _mining.RecordFeatsAsync(UserId, Username, request));
+        public async Task<ActionResult<MiningState>> Feats([FromBody] MiningFeatsRequest request)
+        {
+            var (state, score) = await _mining.RecordFeatsAsync(UserId, Username, request);
+            if (score != null) await _hub.Clients.All.SendAsync("MiningScoreChanged", score);
+            return Ok(state);
+        }
 
         [HttpPost("me/follow/{key}")]
         public async Task<ActionResult<MiningState>> Follow(string key) =>

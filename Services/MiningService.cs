@@ -27,7 +27,7 @@ namespace dndhelper.Services
         MiningRules.Ore[] Ores, List<MiningSlotInfo> Slots, MiningRules.Forge[] Forges, MiningRules.Pet[] Pets,
         MiningRules.Depth[] Depths, int MapW, int MapH, int LiftX, int LiftY, int FoxNeeds,
         MiningRules.House[] Houses, int MaxTorchStock, long TorchPrice, long PotionPrice, long FireboltPrice, double Overload, double MossBuys);
-    public record MiningScore(string Username, long Renown, Dictionary<string, int> Gear, int DeepestDepth, long NodesBroken, int ForgeLevel, int HouseLevel, long Coins, long Diamonds);
+    public record MiningScore(string Username, long Renown, Dictionary<string, int> Gear, int DeepestDepth, long NodesBroken, int ForgeLevel, int HouseLevel, long Coins, long Diamonds, int Achievements);
 
     public class MiningService
     {
@@ -116,11 +116,20 @@ namespace dndhelper.Services
         public Task<(MiningState State, MiningScore Score)> UpgradeHouseAsync(string userId, string username) =>
             UpdateScoredAsync(userId, username, MiningRules.UpgradeHouse);
 
-        public async Task<MiningState> RecordFeatsAsync(string userId, string username, MiningFeatsRequest request)
+        public async Task<(MiningState State, MiningScore? Score)> RecordFeatsAsync(string userId, string username, MiningFeatsRequest request)
         {
             for (var attempt = 0; ; attempt++)
             {
-                try { return await UpdateAsync(userId, username, p => MiningRules.RecordFeats(p, request.Feats, request.Unlocked)); }
+                try
+                {
+                    var before = 0;
+                    var (state, score) = await UpdateScoredAsync(userId, username, p =>
+                    {
+                        before = p.Achievements.Count;
+                        MiningRules.RecordFeats(p, request.Feats, request.Unlocked);
+                    });
+                    return (state, score.Achievements > before ? score : null);
+                }
                 catch (ConcurrencyException) when (attempt < 2) { }
             }
         }
@@ -191,6 +200,6 @@ namespace dndhelper.Services
                 MiningRules.StatsFor(p.Gear), p.Renown, p.Swings, p.Crits, p.NodesBroken, p.Kills, ToTrip(p), p.Feats, p.Achievements,
                 p.Coins, p.HouseLevel, p.TorchStock, MiningRules.Belt(p), MiningRules.Prices(p));
 
-        private static MiningScore ToScore(MiningProfile p) => new(p.Username, p.Renown, p.Gear, p.DeepestDepth, p.NodesBroken, p.ForgeLevel, p.HouseLevel, p.Coins, p.Mined.GetValueOrDefault(MiningRules.Diamond));
+        private static MiningScore ToScore(MiningProfile p) => new(p.Username, p.Renown, p.Gear, p.DeepestDepth, p.NodesBroken, p.ForgeLevel, p.HouseLevel, p.Coins, p.Mined.GetValueOrDefault(MiningRules.Diamond), p.Achievements.Count);
     }
 }
