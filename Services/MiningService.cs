@@ -138,9 +138,10 @@ namespace dndhelper.Services
             if (p != null)
             {
                 p.Username = username;
+                MiningRules.MigrateForge(p);
                 return p;
             }
-            p = new MiningProfile { UserId = userId, Username = username, TokensAt = DateTime.UtcNow, KillTokensAt = DateTime.UtcNow };
+            p = new MiningProfile { UserId = userId, Username = username, ForgeGen = MiningRules.ForgeGen, TokensAt = DateTime.UtcNow, KillTokensAt = DateTime.UtcNow };
             try
             {
                 await _profiles.InsertOneAsync(p);
@@ -148,7 +149,9 @@ namespace dndhelper.Services
             }
             catch (MongoWriteException ex) when (ex.WriteError.Category == ServerErrorCategory.DuplicateKey)
             {
-                return await _profiles.Find(x => x.UserId == userId).FirstAsync();
+                var existing = await _profiles.Find(x => x.UserId == userId).FirstAsync();
+                MiningRules.MigrateForge(existing);
+                return existing;
             }
         }
 

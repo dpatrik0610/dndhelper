@@ -19,7 +19,7 @@ namespace dndhelper.Services
 
         public const int MaxTier = 10;
         public const int MaxDepth = 10;
-        public const int MaxForge = 5;
+        public const int MaxForge = 10;
         public const int Burst = 24;
         public const int KillBurst = 4;
         public const double KillEverySeconds = 5;
@@ -96,10 +96,15 @@ namespace dndhelper.Services
         public static readonly Forge[] Forges =
         {
             new(1, "Fieldstone Forge", 2, 0, null),
-            new(2, "Brick Kiln Forge", 4, 0.05, ForgeCost(2, "iron", "silver", "tin")),
-            new(3, "Dwarven Bellows Forge", 6, 0.10, ForgeCost(3, "coldIron", "platinum", "gold")),
-            new(4, "Magma Forge", 8, 0.15, ForgeCost(4, "feverIron", "byeshk", "hizagkuur")),
-            new(5, "Starfall Forge", 10, 0.20, ForgeCost(5, "mithral", "arandur", "dlarun")),
+            new(2, "Mudbrick Hearth", 3, 0.03, ForgeCost(2, "copper", "tin", "iron")),
+            new(3, "Brick Kiln Forge", 4, 0.05, ForgeCost(3, "iron", "silver", "tin")),
+            new(4, "Iron-Banded Forge", 5, 0.08, ForgeCost(4, "gold", "electrum", "silver")),
+            new(5, "Dwarven Bellows Forge", 6, 0.10, ForgeCost(5, "coldIron", "platinum", "gold")),
+            new(6, "Deepstone Foundry", 7, 0.12, ForgeCost(6, "darksteel", "feverIron", "platinum")),
+            new(7, "Magma Forge", 8, 0.15, ForgeCost(7, "feverIron", "byeshk", "hizagkuur")),
+            new(8, "Flamewell Crucible", 9, 0.18, ForgeCost(8, "flametouchedIron", "targath", "byeshk")),
+            new(9, "Starfall Forge", 10, 0.20, ForgeCost(9, "mithral", "arandur", "dlarun")),
+            new(10, "Starheart Forge", 10, 0.25, ForgeCost(10, "starmetal", "adamantine", "khyberDragonshard")),
         };
 
         public static readonly Pet[] Pets = new (string Key, string Name)[]
@@ -131,7 +136,7 @@ namespace dndhelper.Services
         private static double Scale(int tier) => 30 * Math.Pow(1.5, tier - 1);
 
         private static Dictionary<string, long> ForgeCost(int level, params string[] ores) =>
-            ores.ToDictionary(o => o, _ => Nice(Scale(2 * level - 2) * 4));
+            ores.ToDictionary(o => o, _ => Nice(Scale(level - 1) * 4));
 
         public static int TierOf(IReadOnlyDictionary<string, int> gear, string slot) =>
             gear.TryGetValue(slot, out var t) ? Math.Clamp(t, 0, MaxTier) : 0;
@@ -529,10 +534,19 @@ namespace dndhelper.Services
             p.Gear[slot] = next;
         }
 
+        public const int ForgeGen = 1;
+
+        public static void MigrateForge(MiningProfile p)
+        {
+            if (p.ForgeGen >= ForgeGen) return;
+            p.ForgeLevel = Math.Clamp(2 * p.ForgeLevel - 1, 1, MaxForge);
+            p.ForgeGen = ForgeGen;
+        }
+
         public static void UpgradeForge(MiningProfile p)
         {
             AtCamp(p);
-            if (p.ForgeLevel >= MaxForge) throw new InvalidOperationException("The Starfall Forge is as hot as fire gets.");
+            if (p.ForgeLevel >= MaxForge) throw new InvalidOperationException("The Starheart Forge is as hot as fire gets.");
             Pay(p, Forges[p.ForgeLevel].Cost!);
             p.ForgeLevel++;
         }

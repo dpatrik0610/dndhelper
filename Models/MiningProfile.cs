@@ -16,6 +16,7 @@ namespace dndhelper.Models
         public Dictionary<string, long> Mined { get; set; } = new();
         public Dictionary<string, int> Gear { get; set; } = new();
         public int ForgeLevel { get; set; } = 1;
+        public int ForgeGen { get; set; }
         public List<string> Pets { get; set; } = new();
         public string? Pet { get; set; }
         public List<int> Pages { get; set; } = new();
