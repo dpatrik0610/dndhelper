@@ -542,6 +542,38 @@ namespace dndhelper.Services
 
         public static long HardCap(int capacity) => (long)(capacity * Overload);
 
+        private static void Reward(MiningProfile p, Dictionary<string, long> drops, string ore, long amount)
+        {
+            var t = p.Trip!;
+            var room = Math.Max(0, StatsFor(p.Gear).Capacity - Carried(t));
+            var n = Math.Min(amount, room);
+            if (n > 0)
+            {
+                t.Satchel[ore] = t.Satchel.GetValueOrDefault(ore) + n;
+                drops[ore] = drops.GetValueOrDefault(ore) + n;
+            }
+            if (amount > n) t.Pile[ore] = t.Pile.GetValueOrDefault(ore) + amount - n;
+        }
+
+        public static void TakePile(MiningProfile p, Dictionary<string, long> take)
+        {
+            var t = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");
+            foreach (var (key, n) in take)
+                if (n < 0 || n > t.Pile.GetValueOrDefault(key))
+                    throw new InvalidOperationException("That isn't in the pile.");
+            var want = take.Values.Sum();
+            if (Carried(t) + want > HardCap(StatsFor(p.Gear).Capacity))
+                throw new InvalidOperationException("You can't carry that much, even overloaded.");
+            foreach (var (key, n) in take)
+            {
+                if (n == 0) continue;
+                t.Satchel[key] = t.Satchel.GetValueOrDefault(key) + n;
+                var left = t.Pile[key] - n;
+                if (left > 0) t.Pile[key] = left;
+                else t.Pile.Remove(key);
+            }
+        }
+
         public static long MossSellPrice(MiningProfile p, string key) => (long)Math.Max(1, Math.Floor(SellPrice(p, key) * MossBuys));
 
         public static void MossSell(MiningProfile p, string key, long amount)
@@ -647,7 +679,7 @@ namespace dndhelper.Services
             p.Kills += slain;
             var odds = Odds(trip.Depth, st.Luck);
             for (var k = 0; k < slain; k++)
-                Stash(p, drops, Ores[Roll(odds, rng)].Key, depth.KillLoot * (p.Pet == "mimic" ? 2 : 1));
+                Reward(p, drops, Ores[Roll(odds, rng)].Key, depth.KillLoot * (p.Pet == "mimic" ? 2 : 1));
 
             var cores = 0;
             if (trip.Depth >= SalamanderDepth && trip.Depth <= SalamanderDepth + 1)
@@ -662,8 +694,12 @@ namespace dndhelper.Services
         {
             var odds = Odds(depth, luck);
             var got = new Dictionary<string, long>();
-            for (var k = 0; k < rolls; k++) Stash(p, got, Ores[Roll(odds, rng)].Key, each);
-            foreach (var (key, n) in got) drops[key] = drops.GetValueOrDefault(key) + n;
+            for (var k = 0; k < rolls; k++)
+            {
+                var key = Ores[Roll(odds, rng)].Key;
+                got[key] = got.GetValueOrDefault(key) + each;
+                Reward(p, drops, key, each);
+            }
             finds.Add(new LootFind(cell, got));
         }
 

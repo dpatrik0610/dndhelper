@@ -51,6 +51,7 @@ namespace dndhelper.Models
         public int? Trader { get; set; }
         public int? Motherlode { get; set; }
         public Dictionary<string, long> Satchel { get; set; } = new();
+        public Dictionary<string, long> Pile { get; set; } = new();
         public List<string> Boons { get; set; } = new();
     }
 }
