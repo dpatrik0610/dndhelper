@@ -17,7 +17,7 @@ namespace dndhelper.Services
         public sealed record Depth(int Number, string Name, long StoneHp, long SealHp, long MonsterHp, long MonsterDamage, long KillLoot);
         public sealed record Break(int I, int S, int C);
         public sealed record LootFind(int I, Dictionary<string, long> Ores);
-        public sealed record DigOutcome(Dictionary<string, long> Drops, bool Resync, bool Descended, int Cores = 0, List<LootFind>? Loot = null);
+        public sealed record DigOutcome(Dictionary<string, long> Drops, bool Resync, bool Descended, int Cores = 0, List<LootFind>? Loot = null, int Diamonds = 0);
 
         public const int MaxTier = 10;
         public const int MaxDepth = 10;
@@ -39,6 +39,11 @@ namespace dndhelper.Services
         public const char GildedChest = '^';
         public const char Geode = '%';
         public const char Mimic = '&';
+        public const char DiamondCell = '@';
+        public const string Diamond = "diamond";
+        public const int DiamondFrom = 4;
+        public const double DiamondChance = 0.08;
+        public const long DiamondPrice = 25_000;
         public const double MotherlodeChance = 0.1;
         public const int DeepFrom = 7;
         public const int MaxFeatKinds = 200;
@@ -269,7 +274,7 @@ namespace dndhelper.Services
         {
             Stone => 2,
             Chest or IronChest or Ledger => 4,
-            GildedChest or Geode or Seal => 5,
+            GildedChest or Geode or Seal or DiamondCell => 5,
             _ => 3,
         }) - (pickTier - (depth - 1) >= OutclassTiers ? 1 : 0);
 
@@ -289,6 +294,7 @@ namespace dndhelper.Services
             IronChest => Depths[depth - 1].StoneHp * 4,
             GildedChest => Depths[depth - 1].StoneHp * 6,
             Geode => Depths[depth - 1].StoneHp * 5,
+            DiamondCell => Depths[depth - 1].StoneHp * 8,
             _ => OreIndex(cell) is var i and >= 0 ? Ores[i].Hardness : 0,
         };
 
@@ -350,6 +356,15 @@ namespace dndhelper.Services
                 m[k] = Geode;
                 geodes--;
             }
+
+            if (depth >= DiamondFrom && rng.NextDouble() < DiamondChance)
+                for (var tries = 0; tries < 500; tries++)
+                {
+                    var k = rng.Next(12, MapH - 3) * MapW + rng.Next(10, MapW - 2);
+                    if (m[k] != Stone) continue;
+                    m[k] = DiamondCell;
+                    break;
+                }
 
             int? motherlode = null;
             if (rng.NextDouble() < MotherlodeChance)
@@ -421,9 +436,14 @@ namespace dndhelper.Services
         public static House HouseOf(MiningProfile p) => Houses[Math.Clamp(p.HouseLevel, 1, MaxHouse) - 1];
 
         public static long SellPrice(MiningProfile p, string key) =>
-            (long)Math.Max(1, Math.Round(OreOf(key).Value * (1 + HouseOf(p).SellBonus)));
+            (long)Math.Max(1, Math.Round((key == Diamond ? DiamondPrice : OreOf(key).Value) * (1 + HouseOf(p).SellBonus)));
 
-        public static Dictionary<string, long> Prices(MiningProfile p) => Ores.ToDictionary(o => o.Key, o => SellPrice(p, o.Key));
+        public static Dictionary<string, long> Prices(MiningProfile p)
+        {
+            var prices = Ores.ToDictionary(o => o.Key, o => SellPrice(p, o.Key));
+            prices[Diamond] = SellPrice(p, Diamond);
+            return prices;
+        }
 
         public static void Trade(MiningProfile p, string item)
         {
@@ -475,7 +495,7 @@ namespace dndhelper.Services
         public static void Sell(MiningProfile p, string key, long amount)
         {
             AtCamp(p);
-            if (!OreByKey.ContainsKey(key)) throw new ArgumentException("Hesk only buys ore.");
+            if (!OreByKey.ContainsKey(key) && key != Diamond) throw new ArgumentException("Hesk only buys ore.");
             var have = p.Ores.GetValueOrDefault(key);
             if (amount < 1 || amount > have) throw new InvalidOperationException("You don't have that much of it.");
             p.Ores[key] = have - amount;
@@ -520,6 +540,7 @@ namespace dndhelper.Services
             var m = trip.Map.ToCharArray();
             var drops = new Dictionary<string, long>();
             var finds = new List<LootFind>();
+            var diamonds = 0;
             var resync = false;
             var area = 1.0 + (st.Wide ? 3 : 0) + (st.Vein ? 3 : 0) + (st.ChainCrit ? 1 : 0);
 
@@ -544,9 +565,15 @@ namespace dndhelper.Services
                 {
                     p.DeepestDepth = Math.Max(p.DeepestDepth, trip.Depth + 1);
                     StartTrip(p, trip.Depth + 1, rng, trip.Satchel);
-                    return new DigOutcome(drops, false, true, 0, finds);
+                    return new DigOutcome(drops, false, true, 0, finds, diamonds);
                 }
                 if (cell == Ledger && !p.Pages.Contains(trip.Depth)) p.Pages.Add(trip.Depth);
+                if (cell == DiamondCell)
+                {
+                    p.Ores[Diamond] = p.Ores.GetValueOrDefault(Diamond) + 1;
+                    p.Mined[Diamond] = p.Mined.GetValueOrDefault(Diamond) + 1;
+                    diamonds++;
+                }
                 if (cell == Chest) Loot(p, drops, finds, b.I, trip.Depth, st.Luck + 0.25, 3, depth.KillLoot * 2, rng);
                 if (cell == IronChest) Loot(p, drops, finds, b.I, trip.Depth, st.Luck + 0.4, 4, depth.KillLoot * 3, rng);
                 if (cell == GildedChest) Loot(p, drops, finds, b.I, trip.Depth, st.Luck + 0.7, 5, depth.KillLoot * 4, rng);
@@ -591,7 +618,7 @@ namespace dndhelper.Services
                     if (rng.NextDouble() < CoreChance) cores++;
             if (cores > 0) p.Ores[MagmaCore] = p.Ores.GetValueOrDefault(MagmaCore) + cores;
 
-            return new DigOutcome(drops, resync, false, cores, finds);
+            return new DigOutcome(drops, resync, false, cores, finds, diamonds);
         }
 
         private static void Loot(MiningProfile p, Dictionary<string, long> drops, List<LootFind> finds, int cell, int depth, double luck, int rolls, long each, Random rng)
