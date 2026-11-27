@@ -581,12 +581,24 @@ namespace dndhelper.Services
         {
             if (Wares(p) == null) throw new InvalidOperationException("There's nobody down here to trade with.");
             if (!OreByKey.ContainsKey(key)) throw new ArgumentException("Moss only buys ore.");
-            var satchel = p.Trip!.Satchel;
+            Unpack(p, key, amount);
+            p.Coins += amount * MossSellPrice(p, key);
+        }
+
+        public static void Drop(MiningProfile p, string key, long amount)
+        {
+            var trip = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");
+            Unpack(p, key, amount);
+            trip.Pile[key] = trip.Pile.GetValueOrDefault(key) + amount;
+        }
+
+        private static void Unpack(MiningProfile p, string key, long amount)
+        {
+            var satchel = p.Trip?.Satchel ?? throw new InvalidOperationException("You're not in the mine.");
             var have = satchel.GetValueOrDefault(key);
             if (amount < 1 || amount > have) throw new InvalidOperationException("You aren't carrying that much of it.");
             if (have == amount) satchel.Remove(key);
             else satchel[key] = have - amount;
-            p.Coins += amount * MossSellPrice(p, key);
         }
 
         private static long Stash(MiningProfile p, Dictionary<string, long> drops, string ore, long amount)

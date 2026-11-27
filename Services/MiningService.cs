@@ -111,6 +111,9 @@ namespace dndhelper.Services
         public Task<MiningState> TakePileAsync(string userId, string username, Dictionary<string, long> take) =>
             UpdateAsync(userId, username, p => MiningRules.TakePile(p, take));
 
+        public Task<MiningState> DropAsync(string userId, string username, string key, long amount) =>
+            UpdateAsync(userId, username, p => MiningRules.Drop(p, key, amount));
+
         public Task<(MiningState State, MiningScore Score)> MossSellAsync(string userId, string username, string key, long amount) =>
             UpdateScoredAsync(userId, username, p => MiningRules.MossSell(p, key, amount));
 
