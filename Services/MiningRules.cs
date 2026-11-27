@@ -63,6 +63,7 @@ namespace dndhelper.Services
         public const string LampOil = "oil";
         public const long MossCorePrice = 20_000;
         public const int MossCoreFrom = 4;
+        public const int MimicFrom = 4;
 
         public static long MossPrice(int depth, double share) => Nice(45 * Math.Pow(2.56, depth - 1) * share);
 
@@ -354,7 +355,7 @@ namespace dndhelper.Services
                 var k = rng.Next(4, MapH - 3) * MapW + rng.Next(10, MapW - 2);
                 if (m[k] != Open || m[k + MapW] == Open) continue;
                 var roll = rng.NextDouble();
-                m[k] = depth >= 2 && roll < 0.12 ? Mimic : roll < 0.2 ? GildedChest : roll < 0.45 ? IronChest : Chest;
+                m[k] = depth >= MimicFrom && roll < 0.12 ? Mimic : roll < 0.2 ? GildedChest : roll < 0.45 ? IronChest : Chest;
                 chests--;
             }
 
