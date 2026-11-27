@@ -115,7 +115,7 @@ namespace dndhelper.Services
         public static readonly Slot[] Slots =
         {
             new("pickaxe", "Pickaxe", "Rusty Pickaxe", "Damage to rock and monsters, and how deep you can break through", 1.5),
-            new("gauntlets", "Gauntlets", "Bare Knuckles", "Swing speed", 1.0),
+            new("gauntlets", "Gauntlets", "Bare Knuckles", "Swing speed, and a little armor from tier 2", 1.0),
             new("helm", "Lantern Helm", "Candle Cap", "Light radius and health", 1.0),
             new("charm", "Strike Charm", "Lucky Pebble", "Crit chance, crit damage and luck for rarer ore", 1.0),
             new("satchel", "Satchel", "Torn Sack", "Ore per block and how much you can carry", 1.0),
@@ -193,7 +193,7 @@ namespace dndhelper.Services
                 Vein: T("pickaxe") >= 10,
                 OreSight: T("helm") >= 7 ? T("helm") - 4 : 0,
                 SetBonus: set,
-                Armor: set == 9 ? 0.3 : set == 2 ? 0.15 : 0,
+                Armor: (set == 9 ? 0.3 : set == 2 ? 0.15 : 0) + (T("gauntlets") >= 2 ? 0.01 * T("gauntlets") : 0),
                 ChainCrit: T("charm") >= 8);
         }
 
