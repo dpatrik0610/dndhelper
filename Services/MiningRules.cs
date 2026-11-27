@@ -23,7 +23,7 @@ namespace dndhelper.Services
         public const int MaxDepth = 10;
         public const int MaxForge = 10;
         public const int Burst = 24;
-        public const int KillBurst = 4;
+        public const int KillBurst = 6;
         public const double KillEverySeconds = 5;
         public const int MapW = 80;
         public const int MapH = 50;
@@ -56,6 +56,9 @@ namespace dndhelper.Services
         public const long PotionPrice = 150;
         public const long FireboltPrice = 2000;
         public const int MossMarkup = 2;
+        public const long MossFireboltPrice = FireboltPrice * 3 / 4;
+        public const double MossBuys = 0.9;
+        public const double Overload = 1.5;
         public const string Chart = "chart";
         public const string LampOil = "oil";
         public const long MossCorePrice = 20_000;
@@ -434,7 +437,7 @@ namespace dndhelper.Services
             if (p.Trip?.Trader == null) return null;
             var trip = p.Trip;
             var wares = new Dictionary<string, long> { ["potion"] = PotionPrice * MossMarkup, ["torch"] = TorchPrice * MossMarkup };
-            if (!p.Firebolt) wares["firebolt"] = FireboltPrice * MossMarkup;
+            if (!p.Firebolt) wares["firebolt"] = MossFireboltPrice;
             if (!trip.Boons.Contains(Chart)) wares[Chart] = MossPrice(trip.Depth, 1);
             if (!trip.Boons.Contains(LampOil)) wares[LampOil] = MossPrice(trip.Depth, 0.6);
             if (trip.Depth >= MossCoreFrom && !trip.Boons.Contains(MagmaCore)) wares[MagmaCore] = MossCorePrice;
@@ -537,10 +540,26 @@ namespace dndhelper.Services
 
         private static long Carried(MiningTrip t) => t.Satchel.Values.Sum();
 
+        public static long HardCap(int capacity) => (long)(capacity * Overload);
+
+        public static long MossSellPrice(MiningProfile p, string key) => (long)Math.Max(1, Math.Floor(SellPrice(p, key) * MossBuys));
+
+        public static void MossSell(MiningProfile p, string key, long amount)
+        {
+            if (Wares(p) == null) throw new InvalidOperationException("There's nobody down here to trade with.");
+            if (!OreByKey.ContainsKey(key)) throw new ArgumentException("Moss only buys ore.");
+            var satchel = p.Trip!.Satchel;
+            var have = satchel.GetValueOrDefault(key);
+            if (amount < 1 || amount > have) throw new InvalidOperationException("You aren't carrying that much of it.");
+            if (have == amount) satchel.Remove(key);
+            else satchel[key] = have - amount;
+            p.Coins += amount * MossSellPrice(p, key);
+        }
+
         private static long Stash(MiningProfile p, Dictionary<string, long> drops, string ore, long amount)
         {
             var t = p.Trip!;
-            var room = Math.Max(0, StatsFor(p.Gear).Capacity - Carried(t));
+            var room = Math.Max(0, HardCap(StatsFor(p.Gear).Capacity) - Carried(t));
             var n = Math.Min(amount, room);
             if (n <= 0) return 0;
             t.Satchel[ore] = t.Satchel.GetValueOrDefault(ore) + n;

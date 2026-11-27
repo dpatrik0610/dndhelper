@@ -26,7 +26,7 @@ namespace dndhelper.Services
     public record MiningConfig(
         MiningRules.Ore[] Ores, List<MiningSlotInfo> Slots, MiningRules.Forge[] Forges, MiningRules.Pet[] Pets,
         MiningRules.Depth[] Depths, int MapW, int MapH, int LiftX, int LiftY, int FoxNeeds,
-        MiningRules.House[] Houses, int MaxTorchStock, long TorchPrice, long PotionPrice, long FireboltPrice);
+        MiningRules.House[] Houses, int MaxTorchStock, long TorchPrice, long PotionPrice, long FireboltPrice, double Overload, double MossBuys);
     public record MiningScore(string Username, long Renown, Dictionary<string, int> Gear, int DeepestDepth, long NodesBroken, int ForgeLevel, int HouseLevel, long Coins, long Diamonds);
 
     public class MiningService
@@ -43,7 +43,7 @@ namespace dndhelper.Services
             MiningRules.Pets,
             MiningRules.Depths,
             MiningRules.MapW, MiningRules.MapH, MiningRules.LiftX, MiningRules.LiftY, MiningRules.FoxNeeds,
-            MiningRules.Houses, MiningRules.MaxTorchStock, MiningRules.TorchPrice, MiningRules.PotionPrice, MiningRules.FireboltPrice);
+            MiningRules.Houses, MiningRules.MaxTorchStock, MiningRules.TorchPrice, MiningRules.PotionPrice, MiningRules.FireboltPrice, MiningRules.Overload, MiningRules.MossBuys);
 
         private static bool _indexesCreated;
         private readonly IMongoCollection<MiningProfile> _profiles;
@@ -106,6 +106,9 @@ namespace dndhelper.Services
 
         public Task<(MiningState State, MiningScore Score)> BuyAsync(string userId, string username, string item, int count) =>
             UpdateScoredAsync(userId, username, p => MiningRules.Buy(p, item, count));
+
+        public Task<(MiningState State, MiningScore Score)> MossSellAsync(string userId, string username, string key, long amount) =>
+            UpdateScoredAsync(userId, username, p => MiningRules.MossSell(p, key, amount));
 
         public Task<(MiningState State, MiningScore Score)> SellAsync(string userId, string username, string key, long amount) =>
             UpdateScoredAsync(userId, username, p => MiningRules.Sell(p, key, amount));
