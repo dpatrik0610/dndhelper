@@ -16,7 +16,8 @@ namespace dndhelper.Services
         public sealed record House(int Level, string Name, long Cost, double SellBonus, int Belt);
         public sealed record Depth(int Number, string Name, long StoneHp, long SealHp, long MonsterHp, long MonsterDamage, long KillLoot);
         public sealed record Break(int I, int S, int C);
-        public sealed record DigOutcome(Dictionary<string, long> Drops, bool Resync, bool Descended, int Cores = 0);
+        public sealed record LootFind(int I, Dictionary<string, long> Ores);
+        public sealed record DigOutcome(Dictionary<string, long> Drops, bool Resync, bool Descended, int Cores = 0, List<LootFind>? Loot = null);
 
         public const int MaxTier = 10;
         public const int MaxDepth = 10;
@@ -518,6 +519,7 @@ namespace dndhelper.Services
             var depth = Depths[trip.Depth - 1];
             var m = trip.Map.ToCharArray();
             var drops = new Dictionary<string, long>();
+            var finds = new List<LootFind>();
             var resync = false;
             var area = 1.0 + (st.Wide ? 3 : 0) + (st.Vein ? 3 : 0) + (st.ChainCrit ? 1 : 0);
 
@@ -542,13 +544,13 @@ namespace dndhelper.Services
                 {
                     p.DeepestDepth = Math.Max(p.DeepestDepth, trip.Depth + 1);
                     StartTrip(p, trip.Depth + 1, rng, trip.Satchel);
-                    return new DigOutcome(drops, false, true);
+                    return new DigOutcome(drops, false, true, 0, finds);
                 }
                 if (cell == Ledger && !p.Pages.Contains(trip.Depth)) p.Pages.Add(trip.Depth);
-                if (cell == Chest) Loot(p, drops, trip.Depth, st.Luck + 0.25, 3, depth.KillLoot * 2, rng);
-                if (cell == IronChest) Loot(p, drops, trip.Depth, st.Luck + 0.4, 4, depth.KillLoot * 3, rng);
-                if (cell == GildedChest) Loot(p, drops, trip.Depth, st.Luck + 0.7, 5, depth.KillLoot * 4, rng);
-                if (cell == Geode) Loot(p, drops, trip.Depth, st.Luck + 0.5, 6, depth.KillLoot * 2, rng);
+                if (cell == Chest) Loot(p, drops, finds, b.I, trip.Depth, st.Luck + 0.25, 3, depth.KillLoot * 2, rng);
+                if (cell == IronChest) Loot(p, drops, finds, b.I, trip.Depth, st.Luck + 0.4, 4, depth.KillLoot * 3, rng);
+                if (cell == GildedChest) Loot(p, drops, finds, b.I, trip.Depth, st.Luck + 0.7, 5, depth.KillLoot * 4, rng);
+                if (cell == Geode) Loot(p, drops, finds, b.I, trip.Depth, st.Luck + 0.5, 6, depth.KillLoot * 2, rng);
                 var ore = OreIndex(cell);
                 if (ore < 0) continue;
                 p.NodesBroken++;
@@ -560,7 +562,7 @@ namespace dndhelper.Services
                 if (i < 0 || i >= m.Length || m[i] != Mimic) continue;
                 m[i] = Open;
                 p.Kills++;
-                Loot(p, drops, trip.Depth, st.Luck + 0.6, 6, depth.KillLoot * 3, rng);
+                Loot(p, drops, finds, i, trip.Depth, st.Luck + 0.6, 6, depth.KillLoot * 3, rng);
             }
             p.Potions -= Math.Clamp(drank, 0, p.Potions);
             trip.Map = new string(m);
@@ -589,13 +591,16 @@ namespace dndhelper.Services
                     if (rng.NextDouble() < CoreChance) cores++;
             if (cores > 0) p.Ores[MagmaCore] = p.Ores.GetValueOrDefault(MagmaCore) + cores;
 
-            return new DigOutcome(drops, resync, false, cores);
+            return new DigOutcome(drops, resync, false, cores, finds);
         }
 
-        private static void Loot(MiningProfile p, Dictionary<string, long> drops, int depth, double luck, int rolls, long each, Random rng)
+        private static void Loot(MiningProfile p, Dictionary<string, long> drops, List<LootFind> finds, int cell, int depth, double luck, int rolls, long each, Random rng)
         {
             var odds = Odds(depth, luck);
-            for (var k = 0; k < rolls; k++) Stash(p, drops, Ores[Roll(odds, rng)].Key, each);
+            var got = new Dictionary<string, long>();
+            for (var k = 0; k < rolls; k++) Stash(p, got, Ores[Roll(odds, rng)].Key, each);
+            foreach (var (key, n) in got) drops[key] = drops.GetValueOrDefault(key) + n;
+            finds.Add(new LootFind(cell, got));
         }
 
         public static void Bank(MiningProfile p, bool fainted)
