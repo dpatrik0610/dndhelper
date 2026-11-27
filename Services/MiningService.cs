@@ -21,7 +21,7 @@ namespace dndhelper.Services
     public record MiningSlotInfo(string Key, string Noun, string Stat, List<MiningTier> Tiers);
     public record MiningConfig(
         MiningRules.Ore[] Ores, List<MiningSlotInfo> Slots, MiningRules.Forge[] Forges, MiningRules.Pet[] Pets,
-        MiningRules.Depth[] Depths, int MapW, int MapH, int LiftX, int LiftY, int FoxNeeds);
+        MiningRules.Depth[] Depths, int MapW, int MapH, int LiftX, int LiftY, int FoxNeeds, int MaxTorches);
     public record MiningScore(string Username, long Renown, Dictionary<string, int> Gear, int DeepestDepth, long NodesBroken);
 
     public class MiningService
@@ -37,7 +37,7 @@ namespace dndhelper.Services
             MiningRules.Forges,
             MiningRules.Pets,
             MiningRules.Depths,
-            MiningRules.MapW, MiningRules.MapH, MiningRules.LiftX, MiningRules.LiftY, MiningRules.FoxNeeds);
+            MiningRules.MapW, MiningRules.MapH, MiningRules.LiftX, MiningRules.LiftY, MiningRules.FoxNeeds, MiningRules.MaxTorches);
 
         private static bool _indexesCreated;
         private readonly IMongoCollection<MiningProfile> _profiles;

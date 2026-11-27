@@ -38,10 +38,10 @@ namespace dndhelper.Services
         public const char Mimic = '&';
         public const double MotherlodeChance = 0.1;
         public const int MaxPotions = 5;
+        public const int MaxTorches = 12;
         public const int FoxNeeds = 25;
         private const int LandingW = 7;
         private const int MaxLadders = 600;
-        private const int MaxTorches = 120;
 
         public static readonly string[] DepthNames =
         {
