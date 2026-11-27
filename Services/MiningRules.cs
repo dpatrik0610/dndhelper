@@ -46,8 +46,8 @@ namespace dndhelper.Services
         private static readonly Regex FeatKey = new("^[a-zA-Z0-9_-]{1,40}$", RegexOptions.Compiled);
         public const int MaxPotions = 5;
         public const int MaxTorchStock = 99;
-        public const long TorchPrice = 3;
-        public const long PotionPrice = 30;
+        public const long TorchPrice = 10;
+        public const long PotionPrice = 150;
         public const long FireboltPrice = 2000;
         public const int MossMarkup = 2;
 
