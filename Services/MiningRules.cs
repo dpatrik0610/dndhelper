@@ -56,6 +56,12 @@ namespace dndhelper.Services
         public const long PotionPrice = 150;
         public const long FireboltPrice = 2000;
         public const int MossMarkup = 2;
+        public const string Chart = "chart";
+        public const string LampOil = "oil";
+        public const long MossCorePrice = 20_000;
+        public const int MossCoreFrom = 4;
+
+        public static long MossPrice(int depth, double share) => Nice(45 * Math.Pow(2.56, depth - 1) * share);
 
         public static readonly House[] Houses =
         {
@@ -426,8 +432,12 @@ namespace dndhelper.Services
         public static Dictionary<string, long>? Wares(MiningProfile p)
         {
             if (p.Trip?.Trader == null) return null;
+            var trip = p.Trip;
             var wares = new Dictionary<string, long> { ["potion"] = PotionPrice * MossMarkup, ["torch"] = TorchPrice * MossMarkup };
             if (!p.Firebolt) wares["firebolt"] = FireboltPrice * MossMarkup;
+            if (!trip.Boons.Contains(Chart)) wares[Chart] = MossPrice(trip.Depth, 1);
+            if (!trip.Boons.Contains(LampOil)) wares[LampOil] = MossPrice(trip.Depth, 0.6);
+            if (trip.Depth >= MossCoreFrom && !trip.Boons.Contains(MagmaCore)) wares[MagmaCore] = MossCorePrice;
             return wares;
         }
 
@@ -467,10 +477,12 @@ namespace dndhelper.Services
 
         private static void Deliver(MiningProfile p, string item, int count, long price)
         {
+            var boon = item is Chart or LampOil or MagmaCore;
             var room = item switch
             {
                 "torch" => MaxTorchStock - p.TorchStock,
                 "potion" => Belt(p) - p.Potions,
+                _ when boon => p.Trip?.Boons.Contains(item) == false ? 1 : 0,
                 _ => p.Firebolt ? 0 : 1,
             };
             if (count < 1 || count > room)
@@ -478,11 +490,17 @@ namespace dndhelper.Services
                 {
                     "torch" => "Your torch bundle can't hold that many.",
                     "potion" => "Your belt can't hold that many potions.",
+                    _ when boon => "Moss only had the one.",
                     _ => "You already know Firebolt.",
                 });
             PayCoins(p, price * count);
             if (item == "torch") p.TorchStock += count;
             else if (item == "potion") p.Potions += count;
+            else if (boon)
+            {
+                p.Trip!.Boons.Add(item);
+                if (item == MagmaCore) p.Ores[MagmaCore] = p.Ores.GetValueOrDefault(MagmaCore) + 1;
+            }
             else p.Firebolt = true;
         }
 
