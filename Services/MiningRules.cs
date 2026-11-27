@@ -179,7 +179,7 @@ namespace dndhelper.Services
         public static Stats StatsFor(IReadOnlyDictionary<string, int> gear)
         {
             int T(string s) => TierOf(gear, s);
-            var tiers = Slots.Where(s => s.Key != Boots).Select(s => T(s.Key)).Distinct().ToList();
+            var tiers = Slots.Select(s => T(s.Key)).Distinct().ToList();
             var set = tiers.Count == 1 ? tiers[0] : 0;
             return new Stats(
                 Power: (long)Math.Round(3 * Math.Pow(2.4, T("pickaxe"))),
