@@ -17,9 +17,9 @@ namespace dndhelper.Services
         long Renown, long Swings, long Crits, long NodesBroken, long Kills, MiningTripState? Trip,
         Dictionary<string, long> Feats, List<string> Achievements);
     public record MiningDigRequest(List<MiningRules.Break>? Breaks, List<int>? Ladders, List<int>? Torches, int Kills, List<int>? Mimics, int Drank,
-        Dictionary<string, long>? Feats = null, List<string>? Unlocked = null);
+        Dictionary<string, long>? Feats = null, List<string>? Unlocked = null, int Salamanders = 0);
     public record MiningFeatsRequest(Dictionary<string, long>? Feats, List<string>? Unlocked);
-    public record MiningDigResult(Dictionary<string, long> Satchel, Dictionary<string, long> Drops, int DeepestDepth, MiningTripState? Trip);
+    public record MiningDigResult(Dictionary<string, long> Satchel, Dictionary<string, long> Drops, int DeepestDepth, MiningTripState? Trip, int Cores = 0);
     public record MiningTier(int Tier, string Name, Dictionary<string, long>? Cost, MiningRules.Stats Stats);
     public record MiningSlotInfo(string Key, string Noun, string Stat, List<MiningTier> Tiers);
     public record MiningConfig(
@@ -75,11 +75,11 @@ namespace dndhelper.Services
             var p = await LoadAsync(userId, username);
             MiningRules.RecordFeats(p, request.Feats, request.Unlocked);
             var outcome = MiningRules.Dig(p, request.Breaks ?? new(), request.Ladders ?? new(), request.Torches ?? new(),
-                request.Kills, request.Mimics ?? new(), request.Drank, DateTime.UtcNow, Random.Shared);
+                request.Kills, request.Mimics ?? new(), request.Drank, DateTime.UtcNow, Random.Shared, request.Salamanders);
             await SaveAsync(p);
             if (outcome.Descended) _logger.Information("Mining: {Username} broke through to depth {Depth}", p.Username, p.Trip!.Depth);
             return new MiningDigResult(p.Trip!.Satchel, outcome.Drops, p.DeepestDepth,
-                outcome.Resync || outcome.Descended ? ToTrip(p) : null);
+                outcome.Resync || outcome.Descended ? ToTrip(p) : null, outcome.Cores);
         }
 
         public async Task<(MiningState State, MiningScore Score)> BankAsync(string userId, string username, bool fainted)

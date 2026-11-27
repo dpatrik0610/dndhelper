@@ -15,7 +15,7 @@ namespace dndhelper.Services
         public sealed record Pet(string Key, string Name, int Tier, bool Mythic, Dictionary<string, long> Cost);
         public sealed record Depth(int Number, string Name, long StoneHp, long SealHp, long MonsterHp, long MonsterDamage, long KillLoot);
         public sealed record Break(int I, int S, int C);
-        public sealed record DigOutcome(Dictionary<string, long> Drops, bool Resync, bool Descended);
+        public sealed record DigOutcome(Dictionary<string, long> Drops, bool Resync, bool Descended, int Cores = 0);
 
         public const int MaxTier = 10;
         public const int MaxDepth = 10;
@@ -190,16 +190,37 @@ namespace dndhelper.Services
             return Array.IndexOf(Ores, odds[^1].Ore);
         }
 
+        public const string MagmaCore = "magmaCore";
+        public const int CoreTier = 7;
+        public const int SalamanderDepth = 7;
+        public const double CoreChance = 0.5;
+
+        private static readonly Dictionary<string, (int Back, double Share)[]> Recipes = new()
+        {
+            ["pickaxe"] = new[] { (1, 2.2), (0, 1.0), (2, 1.4) },
+            ["gauntlets"] = new[] { (1, 1.6), (2, 2.4), (3, 1.0) },
+            ["helm"] = new[] { (0, 1.6), (1, 0.8), (4, 1.8) },
+            ["charm"] = new[] { (0, 2.2), (3, 1.0) },
+            ["satchel"] = new[] { (2, 2.4), (3, 2.0), (1, 0.6) },
+        };
+
+        private static readonly Dictionary<string, long> CoreNeeds = new()
+        {
+            ["pickaxe"] = 6, ["gauntlets"] = 4, ["helm"] = 4, ["charm"] = 5, ["satchel"] = 3,
+        };
+
         public static Dictionary<string, long> Cost(string slot, int tier)
         {
             var s = Slots.First(x => x.Key == slot);
             var scale = s.CostMult * Scale(tier);
-            var cost = new Dictionary<string, long>
+            var cost = new Dictionary<string, long>();
+            foreach (var (back, share) in Recipes[slot])
             {
-                [Ores[2 * tier - 1].Key] = Nice(scale),
-                [Ores[2 * tier - 2].Key] = Nice(scale * 2),
-            };
-            if (tier >= 2) cost[Ores[2 * tier - 3].Key] = Nice(scale * 2.5);
+                var i = 2 * tier - 1 - back;
+                if (i < 0) continue;
+                cost[Ores[i].Key] = cost.GetValueOrDefault(Ores[i].Key) + Nice(scale * share);
+            }
+            if (tier == CoreTier) cost[MagmaCore] = CoreNeeds[slot];
             return cost;
         }
 
@@ -419,7 +440,7 @@ namespace dndhelper.Services
             return n;
         }
 
-        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, IReadOnlyList<int> mimics, int drank, DateTime now, Random rng)
+        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, IReadOnlyList<int> mimics, int drank, DateTime now, Random rng, int salamanders = 0)
         {
             var trip = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");
             var st = StatsFor(p.Gear);
@@ -489,7 +510,13 @@ namespace dndhelper.Services
             for (var k = 0; k < slain; k++)
                 Stash(p, drops, Ores[Roll(odds, rng)].Key, depth.KillLoot * (p.Pet == "mimic" ? 2 : 1));
 
-            return new DigOutcome(drops, resync, false);
+            var cores = 0;
+            if (trip.Depth >= SalamanderDepth && trip.Depth <= SalamanderDepth + 1)
+                for (var k = Math.Clamp(salamanders, 0, slain); k > 0; k--)
+                    if (rng.NextDouble() < CoreChance) cores++;
+            if (cores > 0) p.Ores[MagmaCore] = p.Ores.GetValueOrDefault(MagmaCore) + cores;
+
+            return new DigOutcome(drops, resync, false, cores);
         }
 
         private static void Loot(MiningProfile p, Dictionary<string, long> drops, int depth, double luck, int rolls, long each, Random rng)
