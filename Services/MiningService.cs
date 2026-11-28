@@ -87,14 +87,16 @@ namespace dndhelper.Services
         public async Task<MiningDigResult> DigAsync(string userId, string username, MiningDigRequest request)
         {
             var p = await LoadAsync(userId, username);
-            MiningQuests.Tend(p, DateTime.UtcNow, Random.Shared);
+            var now = DateTime.UtcNow;
+            MiningQuests.Tend(p, now, Random.Shared);
             MiningRules.RecordFeats(p, request.Feats, request.Unlocked);
             var depthBefore = p.Trip?.Depth ?? 0;
             var killsBefore = p.Kills;
             var outcome = MiningRules.Dig(p, request.Breaks ?? new(), request.Ladders ?? new(), request.Torches ?? new(),
-                request.Kills, request.Mimics ?? new(), request.Drank, DateTime.UtcNow, Random.Shared, request.Salamanders, request.Bombs, request.DrankGreater, request.Wyrm);
+                request.Kills, request.Mimics ?? new(), request.Drank, now, Random.Shared, request.Salamanders, request.Bombs, request.DrankGreater, request.Wyrm);
             MiningQuests.Dug(p, depthBefore, outcome.Drops, p.Kills - killsBefore);
-            if (!outcome.Descended) MiningRules.Vitals(p, request.Hp, request.Pos);
+            if (outcome.Descended) MiningQuests.Tend(p, now, Random.Shared);
+            else MiningRules.Vitals(p, request.Hp, request.Pos);
             await SaveAsync(p);
             if (outcome.Descended) _logger.Information("Mining: {Username} broke through to depth {Depth}", p.Username, p.Trip!.Depth);
             if (outcome.WyrmCoins > 0) _logger.Information("Mining: {Username} slew the Ashen Wyrm at depth {Depth}", p.Username, p.Trip!.Depth);
@@ -133,7 +135,11 @@ namespace dndhelper.Services
         }
 
         public Task<(MiningState State, MiningScore Score)> UpgradeForgeAsync(string userId, string username) =>
-            UpdateScoredAsync(userId, username, MiningRules.UpgradeForge);
+            UpdateScoredAsync(userId, username, p =>
+            {
+                MiningRules.UpgradeForge(p);
+                MiningQuests.Tend(p, DateTime.UtcNow, Random.Shared);
+            });
 
         public Task<MiningState> BuyPetAsync(string userId, string username, string key) =>
             UpdateAsync(userId, username, p => MiningRules.BuyPet(p, key));
@@ -154,7 +160,11 @@ namespace dndhelper.Services
             UpdateScoredAsync(userId, username, MiningRules.UseRecall);
 
         public Task<MiningState> TakePileAsync(string userId, string username, Dictionary<string, long> take) =>
-            UpdateAsync(userId, username, p => MiningRules.TakePile(p, take));
+            UpdateAsync(userId, username, p =>
+            {
+                MiningRules.TakePile(p, take);
+                MiningQuests.Dug(p, p.Trip!.Depth, take);
+            });
 
         public Task<MiningState> DropAsync(string userId, string username, string key, long amount) =>
             UpdateAsync(userId, username, p => MiningRules.Drop(p, key, amount));

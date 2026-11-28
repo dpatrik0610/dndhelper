@@ -12,14 +12,16 @@ namespace dndhelper.Services
         public const string Alloy = "alloy";
         public const string Kill = "kill";
 
-        private const int BoardVersion = 2;
+        private const int BoardVersion = 3;
         private const double HardDiamondChance = 0.25;
+        private const double HardCoreChance = 0.25;
 
-        private sealed record Rank(string Key, int Ores, int Alloys, int KillLo, int KillHi, int BarLo, int BarHi, double Share, double Pay, int Minutes, int Cooldown);
+        private sealed record Rank(string Key, int Ores, int KillLo, int KillHi, double Share, double Pay,
+            int Bounty, int Prize, int Minutes, int Cooldown);
 
-        private static readonly Rank Easy = new("easy", 1, 1, 5, 8, 1, 2, 0.3, 3, 5, 30);
-        private static readonly Rank Medium = new("medium", 2, 1, 10, 14, 2, 4, 0.5, 3.5, 10, 30);
-        private static readonly Rank Hard = new("hard", 3, 2, 20, 28, 4, 7, 1.1, 4.5, 30, 120);
+        private static readonly Rank Easy = new("easy", 1, 5, 7, 0.22, 1.10, 8, 2, 12, 30);
+        private static readonly Rank Medium = new("medium", 2, 9, 13, 0.34, 1.15, 16, 3, 25, 30);
+        private static readonly Rank Hard = new("hard", 3, 16, 22, 0.48, 1.20, 32, 5, 45, 120);
         private static readonly Rank[] Board = { Easy, Easy, Easy, Medium, Medium, Hard };
 
         private static readonly Dictionary<string, (string Title, string Line)[]> Pitches = new()
@@ -51,15 +53,6 @@ namespace dndhelper.Services
 
         private static string BoardKey(MiningProfile p) => $"{BoardVersion}:{Level(p)}:{p.ForgeLevel}";
 
-        public static IEnumerable<MiningRules.Alloy> AlloysFor(MiningProfile p)
-        {
-            var level = Level(p);
-            if (level < MiningRules.AlloyFrom) return Array.Empty<MiningRules.Alloy>();
-            var hi = MiningRules.Window(level).Hi;
-            var maxTier = MiningRules.Forges[Math.Clamp(p.ForgeLevel, 1, MiningRules.MaxForge) - 1].MaxTier;
-            return MiningRules.Alloys.Where(a => a.Tier <= maxTier && a.Recipe.Keys.All(k => Array.FindIndex(MiningRules.Ores, o => o.Key == k) <= hi));
-        }
-
         private static int FloorFor(Rank rank, int level, Random rng) =>
             rank == Hard ? level
             : rank == Medium ? rng.Next(Math.Max(1, level - 1), level + 1)
@@ -71,34 +64,43 @@ namespace dndhelper.Services
         {
             var level = Level(p);
             var depth = FloorFor(rank, level, rng);
-            var cap = MiningRules.StatsFor(p.Gear).Capacity;
+            var cap = Math.Min(140, MiningRules.StatsFor(MiningRules.BestGear(p)).Capacity);
             var odds = MiningRules.Odds(depth, 0);
             var needs = new List<MiningQuestNeed>();
-            double worth = 0;
+            var inputs = new HashSet<string>();
+            long worth = 0;
 
-            foreach (var (ore, chance) in Pick(odds, rank.Ores, rng).OrderBy(o => o.Ore.Value))
+            foreach (var (ore, chance) in Pick(odds, Math.Min(rank.Ores, odds.Count - 1), rng).OrderBy(o => o.Ore.Value))
             {
                 var n = Math.Max(3, MiningRules.Nice(cap * chance * rank.Share));
                 needs.Add(new MiningQuestNeed { Kind = Ore, Key = ore.Key, Count = n });
+                inputs.Add(ore.Key);
                 worth += n * MiningRules.SellPrice(p, ore.Key);
             }
 
-            foreach (var alloy in Pick(AlloysFor(p), rank.Alloys, rng).OrderBy(a => a.Tier))
+            var maxTier = MiningRules.Forges[Math.Clamp(p.ForgeLevel, 1, MiningRules.MaxForge) - 1].MaxTier;
+            if (rank == Hard && depth >= MiningRules.AlloyFrom && depth <= maxTier)
             {
-                var n = rng.Next(rank.BarLo, rank.BarHi + 1);
+                var alloy = MiningRules.AlloyFor(depth);
+                var n = rng.Next(2, 4);
                 needs.Add(new MiningQuestNeed { Kind = Alloy, Key = alloy.Key, Count = n });
+                inputs.UnionWith(alloy.Recipe.Keys);
                 worth += n * alloy.Recipe.Sum(r => r.Value * MiningRules.SellPrice(p, r.Key));
             }
 
-            var kills = rng.Next(rank.KillLo, rank.KillHi + 1) + depth / 3;
+            var kills = rng.Next(rank.KillLo, rank.KillHi + 1) + depth / 4;
             needs.Add(new MiningQuestNeed { Kind = Kill, Key = "monster", Count = kills });
-            worth += kills * MiningRules.Depths[depth - 1].KillLoot * odds.Sum(o => o.Chance * MiningRules.SellPrice(p, o.Ore.Key));
-
-            var prize = MiningRules.Ores[MiningRules.Window(rank == Hard ? Math.Min(MiningRules.MaxDepth, depth + 1) : depth).Hi];
-            var reward = new Dictionary<string, long> { [prize.Key] = Math.Max(3, MiningRules.Nice(cap * 0.12 * rank.Share)) };
-            if (rank == Hard && depth >= MiningRules.DiamondFrom && rng.NextDouble() < HardDiamondChance)
-                reward[MiningRules.Diamond] = 1;
-            if (rank != Easy && depth >= MiningRules.SalamanderDepth) reward[MiningRules.MagmaCore] = rank == Hard ? 3 : 1;
+            var reward = new Dictionary<string, long>();
+            var prize = odds.LastOrDefault(o => !inputs.Contains(o.Ore.Key)).Ore;
+            if (prize != null) reward[prize.Key] = rank.Prize;
+            if (rank == Hard && depth >= MiningRules.DiamondFrom)
+            {
+                var roll = rng.NextDouble();
+                if (roll < HardDiamondChance) reward[MiningRules.Diamond] = 1;
+                else if (depth >= MiningRules.SalamanderDepth && depth <= MiningRules.SalamanderDepth + 1
+                    && roll < HardDiamondChance + HardCoreChance)
+                    reward[MiningRules.MagmaCore] = 1;
+            }
 
             var (title, line) = Pitches[rank.Key][rng.Next(Pitches[rank.Key].Length)];
             return new MiningQuest
@@ -109,7 +111,7 @@ namespace dndhelper.Services
                 Line = line,
                 Depth = depth,
                 Needs = needs,
-                Coins = Math.Max(150L * depth * (Array.IndexOf(Board, rank) + 1), MiningRules.Nice(worth * rank.Pay)),
+                Coins = (long)Math.Ceiling(worth * rank.Pay) + (rank.Bounty + kills) * odds[0].Ore.Value,
                 Reward = reward,
                 Minutes = rank.Minutes,
                 Opens = opens,
@@ -138,7 +140,7 @@ namespace dndhelper.Services
             {
                 var q = p.Quests[i];
                 if (q.Due is { } due ? due > now : !reroll && q.Minutes == RankOf(q).Minutes) continue;
-                if (q.Due != null) Refill(p, q, now, rng);
+                if (q.Due is { } expired) Refill(p, q, expired, rng);
                 else p.Quests[i] = Make(p, RankOf(q), rng, q.Opens);
                 changed = true;
             }
@@ -188,7 +190,7 @@ namespace dndhelper.Services
         private static IEnumerable<MiningQuestNeed> Open(MiningProfile p, string kind, Func<MiningQuest, bool> where) =>
             p.Quests.Where(q => q.Due != null && where(q)).SelectMany(q => q.Needs).Where(n => n.Kind == kind && n.Done < n.Count);
 
-        public static void Dug(MiningProfile p, int depth, IReadOnlyDictionary<string, long> drops, long kills)
+        public static void Dug(MiningProfile p, int depth, IReadOnlyDictionary<string, long> drops, long kills = 0)
         {
             foreach (var n in Open(p, Ore, q => q.Depth == depth))
                 n.Done = Math.Min(n.Count, n.Done + drops.GetValueOrDefault(n.Key));
