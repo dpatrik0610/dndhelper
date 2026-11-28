@@ -16,7 +16,8 @@ namespace dndhelper.Services
         List<string> Pets, string? Pet, List<int> Pages, bool Firebolt, int Potions, bool FoxRevealed, int DeepestDepth, MiningRules.Stats Stats,
         long Renown, long Swings, long Crits, long NodesBroken, long Kills, MiningTripState? Trip,
         Dictionary<string, long> Feats, List<string> Achievements,
-        long Coins, int HouseLevel, int TorchStock, int Belt, Dictionary<string, long> Prices, Dictionary<string, int> Forged, bool Fireball);
+        long Coins, int HouseLevel, int TorchStock, int Belt, Dictionary<string, long> Prices, Dictionary<string, int> Forged, bool Fireball,
+        int Revives, int Recalls, Dictionary<string, long> Blessings);
     public record MiningDigRequest(List<MiningRules.Break>? Breaks, List<int>? Ladders, List<int>? Torches, int Kills, List<int>? Mimics, int Drank,
         Dictionary<string, long>? Feats = null, List<string>? Unlocked = null, int Salamanders = 0, double? Hp = null, int? Pos = null);
     public record MiningFeatsRequest(Dictionary<string, long>? Feats, List<string>? Unlocked);
@@ -26,7 +27,8 @@ namespace dndhelper.Services
     public record MiningConfig(
         MiningRules.Ore[] Ores, List<MiningSlotInfo> Slots, MiningRules.Forge[] Forges, MiningRules.Pet[] Pets,
         MiningRules.Depth[] Depths, int MapW, int MapH, int LiftX, int LiftY, int FoxNeeds,
-        MiningRules.House[] Houses, int MaxTorchStock, long TorchPrice, long PotionPrice, long FireboltPrice, double Overload, double MossBuys);
+        MiningRules.House[] Houses, int MaxTorchStock, long TorchPrice, long PotionPrice, long FireboltPrice, double Overload, double MossBuys,
+        Dictionary<string, long> Church, int MaxRevives, int MaxRecalls, int MaxBlessingMinutes);
     public record MiningScore(string Username, long Renown, Dictionary<string, int> Gear, int DeepestDepth, long NodesBroken, int ForgeLevel, int HouseLevel, long Coins, long Diamonds, int Achievements);
 
     public class MiningService
@@ -43,7 +45,8 @@ namespace dndhelper.Services
             MiningRules.Pets,
             MiningRules.Depths,
             MiningRules.MapW, MiningRules.MapH, MiningRules.LiftX, MiningRules.LiftY, MiningRules.FoxNeeds,
-            MiningRules.Houses, MiningRules.MaxTorchStock, MiningRules.TorchPrice, MiningRules.PotionPrice, MiningRules.FireboltPrice, MiningRules.Overload, MiningRules.MossBuys);
+            MiningRules.Houses, MiningRules.MaxTorchStock, MiningRules.TorchPrice, MiningRules.PotionPrice, MiningRules.FireboltPrice, MiningRules.Overload, MiningRules.MossBuys,
+            MiningRules.ChurchWares, MiningRules.MaxRevives, MiningRules.MaxRecalls, MiningRules.MaxBlessingMinutes);
 
         private static bool _indexesCreated;
         private readonly IMongoCollection<MiningProfile> _profiles;
@@ -107,6 +110,15 @@ namespace dndhelper.Services
 
         public Task<(MiningState State, MiningScore Score)> BuyAsync(string userId, string username, string item, int count) =>
             UpdateScoredAsync(userId, username, p => MiningRules.Buy(p, item, count));
+
+        public Task<(MiningState State, MiningScore Score)> ChurchAsync(string userId, string username, string item) =>
+            UpdateScoredAsync(userId, username, p => MiningRules.Church(p, item, DateTime.UtcNow));
+
+        public Task<MiningState> ReviveAsync(string userId, string username) =>
+            UpdateAsync(userId, username, MiningRules.UseRevive);
+
+        public Task<(MiningState State, MiningScore Score)> RecallAsync(string userId, string username) =>
+            UpdateScoredAsync(userId, username, MiningRules.UseRecall);
 
         public Task<MiningState> TakePileAsync(string userId, string username, Dictionary<string, long> take) =>
             UpdateAsync(userId, username, p => MiningRules.TakePile(p, take));
@@ -208,7 +220,8 @@ namespace dndhelper.Services
         private static MiningState ToState(MiningProfile p) =>
             new(p.Ores, p.Mined, p.Gear, p.ForgeLevel, p.Pets, p.Pet, p.Pages, p.Firebolt, p.Potions, MiningRules.FoxRevealed(p), p.DeepestDepth,
                 MiningRules.StatsFor(p.Gear), p.Renown, p.Swings, p.Crits, p.NodesBroken, p.Kills, ToTrip(p), p.Feats, p.Achievements,
-                p.Coins, p.HouseLevel, p.TorchStock, MiningRules.Belt(p), MiningRules.Prices(p), MiningRules.BestGear(p), p.Fireball);
+                p.Coins, p.HouseLevel, p.TorchStock, MiningRules.Belt(p), MiningRules.Prices(p), MiningRules.BestGear(p), p.Fireball,
+                p.Revives, p.Recalls, MiningRules.BlessingsLeft(p, DateTime.UtcNow));
 
         private static MiningScore ToScore(MiningProfile p) => new(p.Username, p.Renown, MiningRules.BestGear(p), p.DeepestDepth, p.NodesBroken, p.ForgeLevel, p.HouseLevel, p.Coins, p.Mined.GetValueOrDefault(MiningRules.Diamond), p.Achievements.Count);
     }

@@ -57,6 +57,25 @@ namespace dndhelper.Services
         public const long FireboltPrice = 2000;
         public const long FireballPrice = 500_000;
         public const string Fireball = "fireball";
+        public const string Revive = "revive";
+        public const string Recall = "recall";
+        public const long RevivePrice = 50_000;
+        public const long RecallPrice = 2_500;
+        public const int MaxRevives = 3;
+        public const int MaxRecalls = 5;
+        public const int MaxBlessingMinutes = 30;
+        public static readonly int[] BlessingMinutes = { 1, 5, 10 };
+        private static readonly (string Kind, long PerMinute)[] BlessingKinds = { ("shield", 600), ("regen", 600), ("glow", 300) };
+        public static readonly Dictionary<string, long> ChurchWares = BuildChurch();
+
+        private static Dictionary<string, long> BuildChurch()
+        {
+            var wares = new Dictionary<string, long> { ["potion"] = PotionPrice, [Revive] = RevivePrice, [Recall] = RecallPrice };
+            foreach (var (kind, perMinute) in BlessingKinds)
+                foreach (var minutes in BlessingMinutes)
+                    wares[$"{kind}-{minutes}"] = perMinute * (minutes == 1 ? 1 : minutes == 5 ? 4 : 7);
+            return wares;
+        }
         public const int MossMarkup = 2;
         public const long MossFireboltPrice = FireboltPrice * 3 / 4;
         public const double MossBuys = 0.9;
@@ -519,6 +538,53 @@ namespace dndhelper.Services
             }
             else if (item == Fireball) p.Fireball = true;
             else p.Firebolt = true;
+        }
+
+        public static void Church(MiningProfile p, string item, DateTime now)
+        {
+            AtCamp(p);
+            if (!ChurchWares.TryGetValue(item, out var price)) throw new ArgumentException("Sister Maren doesn't offer that.");
+            if (item == "potion")
+            {
+                Deliver(p, item, 1, price);
+                return;
+            }
+            if (item is Revive or Recall)
+            {
+                var full = item == Revive ? p.Revives >= MaxRevives : p.Recalls >= MaxRecalls;
+                if (full) throw new InvalidOperationException("Your scroll case can't hold another.");
+                PayCoins(p, price);
+                if (item == Revive) p.Revives++;
+                else p.Recalls++;
+                return;
+            }
+            var dash = item.LastIndexOf('-');
+            var kind = item[..dash];
+            var minutes = int.Parse(item[(dash + 1)..]);
+            var from = p.Blessings.TryGetValue(kind, out var until) && until > now ? until : now;
+            if ((from - now).TotalMinutes + minutes > MaxBlessingMinutes)
+                throw new InvalidOperationException($"A blessing can't hold more than {MaxBlessingMinutes} minutes at once.");
+            PayCoins(p, price);
+            p.Blessings[kind] = from.AddMinutes(minutes);
+        }
+
+        public static Dictionary<string, long> BlessingsLeft(MiningProfile p, DateTime now) =>
+            p.Blessings.Where(b => b.Value > now).ToDictionary(b => b.Key, b => (long)(b.Value - now).TotalMilliseconds);
+
+        public static void UseRevive(MiningProfile p)
+        {
+            var trip = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");
+            if (p.Revives <= 0) throw new InvalidOperationException("You have no revive scroll.");
+            p.Revives--;
+            trip.Hp = StatsFor(p.Gear).MaxHp;
+        }
+
+        public static void UseRecall(MiningProfile p)
+        {
+            if (p.Trip == null) throw new InvalidOperationException("You're not in the mine.");
+            if (p.Recalls <= 0) throw new InvalidOperationException("You have no teleport scroll.");
+            p.Recalls--;
+            Bank(p, false);
         }
 
         private static void PayCoins(MiningProfile p, long amount)
