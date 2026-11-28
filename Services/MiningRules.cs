@@ -18,7 +18,7 @@ namespace dndhelper.Services
         public sealed record Break(int I, int S, int C);
         public sealed record Blast(int I, int After);
         public sealed record LootFind(int I, Dictionary<string, long> Ores);
-        public sealed record DigOutcome(Dictionary<string, long> Drops, bool Resync, bool Descended, int Cores = 0, List<LootFind>? Loot = null, int Diamonds = 0);
+        public sealed record DigOutcome(Dictionary<string, long> Drops, bool Resync, bool Descended, int Cores = 0, List<LootFind>? Loot = null, int Diamonds = 0, long WyrmCoins = 0, bool Bag = false);
 
         public const int MaxTier = 10;
         public const int MaxDepth = 10;
@@ -58,6 +58,14 @@ namespace dndhelper.Services
         public const long FireboltPrice = 2000;
         public const long FireballPrice = 500_000;
         public const string Fireball = "fireball";
+        public const int WyrmFrom = 9;
+        public const double WyrmChance = 0.1;
+        public const int LairW = 24;
+        public const int LairH = 9;
+        public const string BagOfHolding = "bagOfHolding";
+        public const int HoldingTier = 11;
+        public static long WyrmCoins(int depth) => depth >= MaxDepth ? 12_000_000 : 5_000_000;
+        public static bool HasHolding(MiningProfile p) => p.Forged.GetValueOrDefault("satchel") >= HoldingTier || p.Gear.GetValueOrDefault("satchel") >= HoldingTier;
         public const string Bomb = "bomb";
         public const long BombPrice = 2000;
         public const int BombRadius = 7;
@@ -219,7 +227,7 @@ namespace dndhelper.Services
                 CritMult: 2 + 0.25 * T("charm"),
                 Luck: 0.07 * T("charm") + (set == 3 ? 0.1 : 0),
                 Yield: 1 + 0.25 * T("satchel") + (set == 10 ? 0.5 : 0),
-                Capacity: 60 + 40 * T("satchel"),
+                Capacity: (60 + 40 * T("satchel")) * (gear.GetValueOrDefault("satchel") >= HoldingTier ? 2 : 1),
                 MaxDepth: Math.Min(MaxDepth, T("pickaxe") + 1),
                 Reach: T("pickaxe") >= 6 ? 2 : 1,
                 Wide: T("pickaxe") >= 9,
@@ -458,6 +466,7 @@ namespace dndhelper.Services
                 Motherlode = motherlode,
                 Satchel = satchel ?? new Dictionary<string, long>(),
             };
+            if (depth >= WyrmFrom && rng.NextDouble() < WyrmChance) CarveLair(p.Trip, rng);
             if (depth < 2 || rng.NextDouble() >= 0.35) return;
             var map = p.Trip.Map;
             for (var tries = 0; tries < 2000; tries++)
@@ -467,6 +476,24 @@ namespace dndhelper.Services
                 p.Trip.Trader = k;
                 return;
             }
+        }
+
+        public static void CarveLair(MiningTrip trip, Random rng)
+        {
+            var m = trip.Map.ToCharArray();
+            var x0 = rng.Next(10, MapW - LairW - 2);
+            var y0 = rng.Next(10, MapH - LairH - 4);
+            for (var y = y0; y < y0 + LairH; y++)
+                for (var x = x0; x < x0 + LairW; x++)
+                {
+                    var edge = (y == y0 || y == y0 + LairH - 1) && (x < x0 + 3 || x >= x0 + LairW - 3);
+                    if (!edge) m[y * MapW + x] = Open;
+                }
+            for (var x = x0 - 1; x <= x0 + LairW; x++)
+                if (m[(y0 + LairH) * MapW + x] == Open) m[(y0 + LairH) * MapW + x] = Stone;
+            trip.Map = new string(m);
+            trip.Wyrm = (y0 + LairH - 1) * MapW + x0 + LairW / 2 - 2;
+            if (trip.Motherlode is { } ml && ml % MapW >= x0 && ml % MapW < x0 + LairW && ml / MapW >= y0 && ml / MapW < y0 + LairH) trip.Motherlode = null;
         }
 
         public static Dictionary<string, long>? Wares(MiningProfile p)
@@ -704,7 +731,7 @@ namespace dndhelper.Services
             return n;
         }
 
-        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, IReadOnlyList<int> mimics, int drank, DateTime now, Random rng, int salamanders = 0, IReadOnlyList<Blast>? blasts = null, int drankGreater = 0)
+        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, IReadOnlyList<int> mimics, int drank, DateTime now, Random rng, int salamanders = 0, IReadOnlyList<Blast>? blasts = null, int drankGreater = 0, bool wyrm = false)
         {
             var trip = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");
             var st = StatsFor(p.Gear);
@@ -822,13 +849,26 @@ namespace dndhelper.Services
             for (var k = 0; k < slain; k++)
                 Reward(p, drops, Ores[Roll(odds, rng)].Key, depth.KillLoot * (p.Pet == "mimic" ? 2 : 1));
 
+            long wyrmCoins = 0;
+            var bag = false;
+            if (wyrm && trip.Wyrm != null)
+            {
+                trip.Wyrm = null;
+                wyrmCoins = WyrmCoins(trip.Depth);
+                p.Coins += wyrmCoins;
+                p.Kills++;
+                bag = p.WyrmKills == 0 && !HasHolding(p) && p.Ores.GetValueOrDefault(BagOfHolding) == 0;
+                if (bag) p.Ores[BagOfHolding] = 1;
+                p.WyrmKills++;
+            }
+
             var cores = 0;
             if (trip.Depth >= SalamanderDepth && trip.Depth <= SalamanderDepth + 1)
                 for (var k = Math.Clamp(salamanders, 0, slain); k > 0; k--)
                     if (rng.NextDouble() < CoreChance) cores++;
             if (cores > 0) p.Ores[MagmaCore] = p.Ores.GetValueOrDefault(MagmaCore) + cores;
 
-            return new DigOutcome(drops, resync, false, cores, finds, diamonds);
+            return new DigOutcome(drops, resync, false, cores, finds, diamonds, wyrmCoins, bag);
         }
 
         private static void Loot(MiningProfile p, Dictionary<string, long> drops, List<LootFind> finds, int cell, int depth, double luck, int rolls, long each, Random rng)
@@ -880,6 +920,13 @@ namespace dndhelper.Services
         {
             AtCamp(p);
             if (Slots.All(s => s.Key != slot)) throw new ArgumentException("Unknown gear slot.");
+            if (slot == "satchel" && Best(p, slot) == MaxTier && !HasHolding(p) && p.Ores.GetValueOrDefault(BagOfHolding) > 0)
+            {
+                p.Ores[BagOfHolding]--;
+                p.Forged[slot] = HoldingTier;
+                p.Gear[slot] = HoldingTier;
+                return;
+            }
             var next = Best(p, slot) + 1;
             if (next > MaxTier) throw new InvalidOperationException("That piece is already as good as it gets.");
             if (next > Forges[p.ForgeLevel - 1].MaxTier) throw new InvalidOperationException("Your forge doesn't burn hot enough for that metal. Upgrade it first.");
@@ -890,14 +937,16 @@ namespace dndhelper.Services
 
         public static int Best(MiningProfile p, string slot) => Math.Max(TierOf(p.Forged, slot), TierOf(p.Gear, slot));
 
-        public static Dictionary<string, int> BestGear(MiningProfile p) => Slots.ToDictionary(s => s.Key, s => Best(p, s.Key));
+        public static Dictionary<string, int> BestGear(MiningProfile p) =>
+            Slots.ToDictionary(s => s.Key, s => s.Key == "satchel" && HasHolding(p) ? HoldingTier : Best(p, s.Key));
 
         public static void Equip(MiningProfile p, string slot, int tier)
         {
             AtCamp(p);
             if (Slots.All(s => s.Key != slot)) throw new ArgumentException("Unknown gear slot.");
-            if (tier < 0 || tier > Best(p, slot)) throw new InvalidOperationException("You haven't forged that one.");
-            p.Forged[slot] = Best(p, slot);
+            var holding = slot == "satchel" && HasHolding(p);
+            if (tier < 0 || (tier > Best(p, slot) && !(holding && tier == HoldingTier))) throw new InvalidOperationException("You haven't forged that one.");
+            p.Forged[slot] = holding ? HoldingTier : Best(p, slot);
             p.Gear[slot] = tier;
         }
 

@@ -28,6 +28,7 @@ namespace dndhelper.Models
         public int Revives { get; set; }
         public int Recalls { get; set; }
         public int Bombs { get; set; }
+        public int WyrmKills { get; set; }
         public Dictionary<string, DateTime> Blessings { get; set; } = new();
         public long Coins { get; set; }
         public int HouseLevel { get; set; } = 1;
@@ -57,6 +58,7 @@ namespace dndhelper.Models
         public List<int> Torches { get; set; } = new();
         public int? Trader { get; set; }
         public int? Motherlode { get; set; }
+        public int? Wyrm { get; set; }
         public Dictionary<string, long> Satchel { get; set; } = new();
         public Dictionary<string, long> Pile { get; set; } = new();
         public List<string> Boons { get; set; } = new();
