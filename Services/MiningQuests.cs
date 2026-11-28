@@ -28,24 +28,24 @@ namespace dndhelper.Services
         {
             ["easy"] = new[]
             {
-                ("Patch the Hull", "Barnacles chewed a hole in her belly. Bring me metal and clear the vermin off the seam while you're at it."),
-                ("Galley Stores", "The cook wants new pots, the crew wants the rats gone. I want both before the tide turns."),
-                ("Rivets and Rigging", "Every rope needs an eye and every eye needs a ring. Fetch the ore, and thin out whatever's nesting down there."),
-                ("Cannon Shot", "Shot doesn't cast itself. Bring the metal, and make the deep a little quieter."),
-                ("Ballast", "She rides too high. Heavy ore in the hold fixes that, and a few dead beasts make the crew sleep easier."),
+                ("Patch the Hull", "We scraped the barnacles off and found a hole in the hull. Bring me ore for a patch and kill anything getting in the way of the diggers."),
+                ("Galley Stores", "The cook's worn a hole through his biggest pot. Bring me enough metal for another and clear out the vermin before the tide turns."),
+                ("Rivets and Rigging", "The rigger's short of rings for the new lines. Bring up the ore for them and clear whatever's nesting around the seam."),
+                ("Cannon Shot", "The gunner's ready to cast more shot. Haul up the metal and clear the way for the next crew down."),
+                ("Ballast", "She's riding too high. I need heavy ore in that hold. Clear the beasts off the seam while you're down there."),
             },
             ["medium"] = new[]
             {
-                ("New Anchor Chain", "The old chain snapped off Stormreach. A dragon's ship doesn't drift. Bring me enough for a new one."),
-                ("A Cargo for Sharn", "A tower lord in Sharn pays double for honest ore. You dig, I sail, we both get fat."),
-                ("Bounty Below", "Something down there keeps eating my hired diggers. Thin them out and bring back what they were digging."),
-                ("Armour the Prow", "Pirates off the Lhazaar coast ram first and ask later. Plate my prow and I'll pay like a prince."),
+                ("New Anchor Chain", "Lost the anchor off Stormreach when the chain snapped. Bring me enough ore to make a new chain and clear the seam for the next crew."),
+                ("A Cargo for Sharn", "A tower lord in Sharn offered me double for good ore. I'll pay you to fill the order and clear out the beasts on that level."),
+                ("Bounty Below", "My last crew went down for ore and never came back. Kill what's been picking off the diggers and bring up their haul."),
+                ("Armour the Prow", "The pirates off the Lhazaar coast like to ram. Bring me ore for a plate thick enough to take it, and clear out the seam."),
             },
             ["hard"] = new[]
             {
-                ("The Captain's Commission", "This one's for the Admiralty, delver. Big order, short fuse, and a reward to match."),
-                ("Morg's Grand Venture", "I'm outfitting a run to Xen'drik. I need a mountain of metal and a mine that's stopped biting back."),
-                ("A Hold Full of Glory", "Fill my hold, clear the depth, and the song they sing about this voyage will have your name in it."),
+                ("The Captain's Commission", "The Admiralty wants a full load and won't wait past the deadline. The pay's good if you fill the order and clear the level."),
+                ("Morg's Grand Venture", "I'm fitting out the ship for Xen'drik. I'll need a hold full of metal, and a level clear enough for my crew to haul it up."),
+                ("A Hold Full of Glory", "Fill my hold and clear the level. Do that and I'll see your name makes it into the song about this trip."),
             },
         };
 
