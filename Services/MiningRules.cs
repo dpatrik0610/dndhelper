@@ -59,7 +59,7 @@ namespace dndhelper.Services
         public const long FireballPrice = 500_000;
         public const string Fireball = "fireball";
         public const int WyrmFrom = 9;
-        public const double WyrmChance = 0.1;
+        public const double WyrmChance = 0.01;
         public const int LairW = 24;
         public const int LairH = 9;
         public const string BagOfHolding = "bagOfHolding";
