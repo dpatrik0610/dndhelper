@@ -26,6 +26,7 @@ namespace dndhelper.Models
         public int Potions { get; set; }
         public int Revives { get; set; }
         public int Recalls { get; set; }
+        public int Bombs { get; set; }
         public Dictionary<string, DateTime> Blessings { get; set; } = new();
         public long Coins { get; set; }
         public int HouseLevel { get; set; } = 1;

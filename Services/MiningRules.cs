@@ -16,6 +16,7 @@ namespace dndhelper.Services
         public sealed record House(int Level, string Name, long Cost, double SellBonus, int Belt);
         public sealed record Depth(int Number, string Name, long StoneHp, long SealHp, long MonsterHp, long MonsterDamage, long KillLoot);
         public sealed record Break(int I, int S, int C);
+        public sealed record Blast(int I, int After);
         public sealed record LootFind(int I, Dictionary<string, long> Ores);
         public sealed record DigOutcome(Dictionary<string, long> Drops, bool Resync, bool Descended, int Cores = 0, List<LootFind>? Loot = null, int Diamonds = 0);
 
@@ -57,6 +58,11 @@ namespace dndhelper.Services
         public const long FireboltPrice = 2000;
         public const long FireballPrice = 500_000;
         public const string Fireball = "fireball";
+        public const string Bomb = "bomb";
+        public const long BombPrice = 2000;
+        public const int BombRadius = 7;
+        public const int BombBigBagTier = 7;
+        public static int BombCap(MiningProfile p) => TierOf(p.Gear, "satchel") >= BombBigBagTier ? 5 : 3;
         public const string Revive = "revive";
         public const string Recall = "recall";
         public const long RevivePrice = 50_000;
@@ -467,6 +473,7 @@ namespace dndhelper.Services
             var trip = p.Trip;
             var wares = new Dictionary<string, long> { ["potion"] = PotionPrice * MossMarkup, ["torch"] = TorchPrice * MossMarkup };
             if (!p.Firebolt) wares["firebolt"] = MossFireboltPrice;
+            if (p.Bombs < BombCap(p)) wares[Bomb] = BombPrice;
             if (p.Firebolt && !p.Fireball && trip.Depth == SalamanderDepth) wares[Fireball] = FireballPrice;
             if (!trip.Boons.Contains(Chart)) wares[Chart] = MossPrice(trip.Depth, 1);
             if (!trip.Boons.Contains(LampOil)) wares[LampOil] = MossPrice(trip.Depth, 0.6);
@@ -517,6 +524,7 @@ namespace dndhelper.Services
                 "potion" => Belt(p) - p.Potions,
                 _ when boon => p.Trip?.Boons.Contains(item) == false ? 1 : 0,
                 Fireball => p.Firebolt && !p.Fireball ? 1 : 0,
+                Bomb => BombCap(p) - p.Bombs,
                 _ => p.Firebolt ? 0 : 1,
             };
             if (count < 1 || count > room)
@@ -526,6 +534,7 @@ namespace dndhelper.Services
                     "potion" => "Your belt can't hold that many potions.",
                     _ when boon => "Moss only had the one.",
                     Fireball => p.Fireball ? "You already know Fireball." : "Learn Firebolt first.",
+                    Bomb => "Your bomb bag is full.",
                     _ => "You already know Firebolt.",
                 });
             PayCoins(p, price * count);
@@ -537,6 +546,7 @@ namespace dndhelper.Services
                 if (item == MagmaCore) p.Ores[MagmaCore] = p.Ores.GetValueOrDefault(MagmaCore) + 1;
             }
             else if (item == Fireball) p.Fireball = true;
+            else if (item == Bomb) p.Bombs += count;
             else p.Firebolt = true;
         }
 
@@ -691,7 +701,7 @@ namespace dndhelper.Services
             return n;
         }
 
-        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, IReadOnlyList<int> mimics, int drank, DateTime now, Random rng, int salamanders = 0)
+        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, IReadOnlyList<int> mimics, int drank, DateTime now, Random rng, int salamanders = 0, IReadOnlyList<Blast>? blasts = null)
         {
             var trip = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");
             var st = StatsFor(p.Gear);
@@ -705,8 +715,58 @@ namespace dndhelper.Services
             var resync = false;
             var area = 1.0 + (st.Wide ? 3 : 0) + (st.Vein ? 3 : 0) + (st.ChainCrit ? 1 : 0);
 
-            foreach (var b in breaks)
+            void Smash(int i, char cell)
             {
+                if (cell == Ledger && !p.Pages.Contains(trip.Depth)) p.Pages.Add(trip.Depth);
+                if (cell == DiamondCell)
+                {
+                    p.Ores[Diamond] = p.Ores.GetValueOrDefault(Diamond) + 1;
+                    p.Mined[Diamond] = p.Mined.GetValueOrDefault(Diamond) + 1;
+                    diamonds++;
+                }
+                if (cell == Chest) Loot(p, drops, finds, i, trip.Depth, st.Luck + 0.25, 3, depth.KillLoot * 2, rng);
+                if (cell == IronChest) Loot(p, drops, finds, i, trip.Depth, st.Luck + 0.4, 4, depth.KillLoot * 3, rng);
+                if (cell == GildedChest) Loot(p, drops, finds, i, trip.Depth, st.Luck + 0.7, 5, depth.KillLoot * 4, rng);
+                if (cell == Geode) Loot(p, drops, finds, i, trip.Depth, st.Luck + 0.5, 6, depth.KillLoot * 2, rng);
+                var ore = OreIndex(cell);
+                if (ore < 0) return;
+                p.NodesBroken++;
+                var amount = (long)Math.Floor(st.Yield) + (rng.NextDouble() < st.Yield % 1 ? 1 : 0) + (p.Pet == "ferret" ? 1 : 0);
+                Stash(p, drops, Ores[ore].Key, amount);
+            }
+
+            bool Detonate(int at)
+            {
+                foreach (var blast in blasts ?? Array.Empty<Blast>())
+                {
+                    if (Math.Clamp(blast.After, 0, breaks.Count) != at) continue;
+                    if (blast.I < 0 || blast.I >= m.Length || m[blast.I] != Open || p.Bombs <= 0) return false;
+                    p.Bombs--;
+                    int cx = blast.I % MapW, cy = blast.I / MapW;
+                    for (var dy = -BombRadius; dy <= BombRadius; dy++)
+                        for (var dx = -BombRadius; dx <= BombRadius; dx++)
+                        {
+                            int x = cx + dx, y = cy + dy;
+                            if (dx * dx + dy * dy > BombRadius * BombRadius || x < 0 || x >= MapW || y < 0 || y * MapW + x >= m.Length) continue;
+                            var i = y * MapW + x;
+                            var cell = m[i];
+                            if (cell is Open or Bedrock or Seal or Mimic) continue;
+                            m[i] = Open;
+                            Smash(i, cell);
+                        }
+                }
+                return true;
+            }
+
+            for (var k = 0; k <= breaks.Count; k++)
+            {
+                if (!Detonate(k))
+                {
+                    resync = true;
+                    break;
+                }
+                if (k == breaks.Count) break;
+                var b = breaks[k];
                 var ok = b.I >= 0 && b.I < m.Length && b.S >= 1 && b.C >= 0 && b.C <= b.S && (b.C == 0 || st.CritZone > 0) && b.S / area <= p.Tokens;
                 var cell = ok ? m[b.I] : Bedrock;
                 ok = ok && cell != Bedrock && cell != Open && cell != Mimic && BordersOpen(m, b.I)
@@ -728,22 +788,7 @@ namespace dndhelper.Services
                     StartTrip(p, trip.Depth + 1, rng, trip.Satchel);
                     return new DigOutcome(drops, false, true, 0, finds, diamonds);
                 }
-                if (cell == Ledger && !p.Pages.Contains(trip.Depth)) p.Pages.Add(trip.Depth);
-                if (cell == DiamondCell)
-                {
-                    p.Ores[Diamond] = p.Ores.GetValueOrDefault(Diamond) + 1;
-                    p.Mined[Diamond] = p.Mined.GetValueOrDefault(Diamond) + 1;
-                    diamonds++;
-                }
-                if (cell == Chest) Loot(p, drops, finds, b.I, trip.Depth, st.Luck + 0.25, 3, depth.KillLoot * 2, rng);
-                if (cell == IronChest) Loot(p, drops, finds, b.I, trip.Depth, st.Luck + 0.4, 4, depth.KillLoot * 3, rng);
-                if (cell == GildedChest) Loot(p, drops, finds, b.I, trip.Depth, st.Luck + 0.7, 5, depth.KillLoot * 4, rng);
-                if (cell == Geode) Loot(p, drops, finds, b.I, trip.Depth, st.Luck + 0.5, 6, depth.KillLoot * 2, rng);
-                var ore = OreIndex(cell);
-                if (ore < 0) continue;
-                p.NodesBroken++;
-                var amount = (long)Math.Floor(st.Yield) + (rng.NextDouble() < st.Yield % 1 ? 1 : 0) + (p.Pet == "ferret" ? 1 : 0);
-                Stash(p, drops, Ores[ore].Key, amount);
+                Smash(b.I, cell);
             }
             foreach (var i in mimics.Distinct())
             {
