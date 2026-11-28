@@ -17,12 +17,13 @@ namespace dndhelper.Services
         long Renown, long Swings, long Crits, long NodesBroken, long Kills, MiningTripState? Trip,
         Dictionary<string, long> Feats, List<string> Achievements,
         long Coins, int HouseLevel, int TorchStock, int Belt, Dictionary<string, long> Prices, Dictionary<string, int> Forged, bool Fireball,
-        int Revives, int Recalls, Dictionary<string, long> Blessings, int Bombs, int BombCap, int GreaterPotions);
+        int Revives, int Recalls, Dictionary<string, long> Blessings, int Bombs, int BombCap, int GreaterPotions,
+        List<MiningQuest> Quests, int QuestsDone);
     public record MiningDigRequest(List<MiningRules.Break>? Breaks, List<int>? Ladders, List<int>? Torches, int Kills, List<int>? Mimics, int Drank,
         Dictionary<string, long>? Feats = null, List<string>? Unlocked = null, int Salamanders = 0, double? Hp = null, int? Pos = null,
         List<MiningRules.Blast>? Bombs = null, int DrankGreater = 0, bool Wyrm = false);
     public record MiningFeatsRequest(Dictionary<string, long>? Feats, List<string>? Unlocked);
-    public record MiningDigResult(Dictionary<string, long> Satchel, Dictionary<string, long> Drops, int DeepestDepth, MiningTripState? Trip, int Cores = 0, List<MiningRules.LootFind>? Loot = null, int Diamonds = 0, Dictionary<string, long>? Pile = null, long WyrmCoins = 0, bool Bag = false);
+    public record MiningDigResult(Dictionary<string, long> Satchel, Dictionary<string, long> Drops, int DeepestDepth, MiningTripState? Trip, int Cores = 0, List<MiningRules.LootFind>? Loot = null, int Diamonds = 0, Dictionary<string, long>? Pile = null, long WyrmCoins = 0, bool Bag = false, List<MiningQuest>? Quests = null);
     public record MiningTier(int Tier, string Name, Dictionary<string, long>? Cost, MiningRules.Stats Stats);
     public record MiningSlotInfo(string Key, string Noun, string Stat, List<MiningTier> Tiers);
     public record MiningConfig(
@@ -71,8 +72,14 @@ namespace dndhelper.Services
             _indexesCreated = true;
         }
 
-        public async Task<MiningState> GetAsync(string userId, string username) =>
-            ToState(await LoadAsync(userId, username));
+        public async Task<MiningState> GetAsync(string userId, string username)
+        {
+            var p = await LoadAsync(userId, username);
+            if (!MiningQuests.Tend(p, DateTime.UtcNow, Random.Shared)) return ToState(p);
+            try { await SaveAsync(p); }
+            catch (ConcurrencyException) { p = await LoadAsync(userId, username); }
+            return ToState(p);
+        }
 
         public Task<MiningState> DescendAsync(string userId, string username, int depth) =>
             UpdateAsync(userId, username, p => MiningRules.Descend(p, depth, Random.Shared));
@@ -80,15 +87,19 @@ namespace dndhelper.Services
         public async Task<MiningDigResult> DigAsync(string userId, string username, MiningDigRequest request)
         {
             var p = await LoadAsync(userId, username);
+            MiningQuests.Tend(p, DateTime.UtcNow, Random.Shared);
             MiningRules.RecordFeats(p, request.Feats, request.Unlocked);
+            var depthBefore = p.Trip?.Depth ?? 0;
+            var killsBefore = p.Kills;
             var outcome = MiningRules.Dig(p, request.Breaks ?? new(), request.Ladders ?? new(), request.Torches ?? new(),
                 request.Kills, request.Mimics ?? new(), request.Drank, DateTime.UtcNow, Random.Shared, request.Salamanders, request.Bombs, request.DrankGreater, request.Wyrm);
+            MiningQuests.Dug(p, depthBefore, outcome.Drops, p.Kills - killsBefore);
             if (!outcome.Descended) MiningRules.Vitals(p, request.Hp, request.Pos);
             await SaveAsync(p);
             if (outcome.Descended) _logger.Information("Mining: {Username} broke through to depth {Depth}", p.Username, p.Trip!.Depth);
             if (outcome.WyrmCoins > 0) _logger.Information("Mining: {Username} slew the Ashen Wyrm at depth {Depth}", p.Username, p.Trip!.Depth);
             return new MiningDigResult(p.Trip!.Satchel, outcome.Drops, p.DeepestDepth,
-                outcome.Resync || outcome.Descended ? ToTrip(p) : null, outcome.Cores, outcome.Loot, outcome.Diamonds, p.Trip.Pile, outcome.WyrmCoins, outcome.Bag);
+                outcome.Resync || outcome.Descended ? ToTrip(p) : null, outcome.Cores, outcome.Loot, outcome.Diamonds, p.Trip.Pile, outcome.WyrmCoins, outcome.Bag, p.Quests);
         }
 
         public Task<(MiningState State, MiningScore Score)> BankAsync(string userId, string username, bool fainted) =>
@@ -102,7 +113,24 @@ namespace dndhelper.Services
         }
 
         public Task<MiningState> SmeltAsync(string userId, string username, string key, int count) =>
-            UpdateAsync(userId, username, p => MiningRules.Smelt(p, key, count));
+            UpdateAsync(userId, username, p =>
+            {
+                MiningRules.Smelt(p, key, count);
+                MiningQuests.Smelted(p, key, count);
+            });
+
+        public Task<MiningState> AcceptQuestAsync(string userId, string username, string id) =>
+            UpdateAsync(userId, username, p => MiningQuests.Accept(p, id, DateTime.UtcNow));
+
+        public Task<MiningState> AbandonQuestAsync(string userId, string username, string id) =>
+            UpdateAsync(userId, username, p => MiningQuests.Abandon(p, id, DateTime.UtcNow, Random.Shared));
+
+        public async Task<(MiningState State, MiningScore Score)> TurnInQuestAsync(string userId, string username, string id)
+        {
+            var result = await UpdateScoredAsync(userId, username, p => MiningQuests.TurnIn(p, id, DateTime.UtcNow, Random.Shared));
+            _logger.Information("Mining: {Username} finished a job for Captain Morg", username);
+            return result;
+        }
 
         public Task<(MiningState State, MiningScore Score)> UpgradeForgeAsync(string userId, string username) =>
             UpdateScoredAsync(userId, username, MiningRules.UpgradeForge);
@@ -173,6 +201,7 @@ namespace dndhelper.Services
         private async Task<(MiningState State, MiningScore Score)> UpdateScoredAsync(string userId, string username, Action<MiningProfile> change)
         {
             var p = await LoadAsync(userId, username);
+            MiningQuests.Tend(p, DateTime.UtcNow, Random.Shared);
             change(p);
             await SaveAsync(p);
             return (ToState(p), ToScore(p));
@@ -181,6 +210,7 @@ namespace dndhelper.Services
         private async Task<MiningState> UpdateAsync(string userId, string username, Action<MiningProfile> change)
         {
             var p = await LoadAsync(userId, username);
+            MiningQuests.Tend(p, DateTime.UtcNow, Random.Shared);
             change(p);
             await SaveAsync(p);
             return ToState(p);
@@ -226,7 +256,8 @@ namespace dndhelper.Services
             new(p.Ores, p.Mined, p.Gear, p.ForgeLevel, p.Pets, p.Pet, p.Pages, p.Firebolt, p.Potions, MiningRules.FoxRevealed(p), p.DeepestDepth,
                 MiningRules.StatsFor(p.Gear), p.Renown, p.Swings, p.Crits, p.NodesBroken, p.Kills, ToTrip(p), p.Feats, p.Achievements,
                 p.Coins, p.HouseLevel, p.TorchStock, MiningRules.Belt(p), MiningRules.Prices(p), MiningRules.BestGear(p), p.Fireball,
-                p.Revives, p.Recalls, MiningRules.BlessingsLeft(p, DateTime.UtcNow), p.Bombs, MiningRules.BombCap(p), p.GreaterPotions);
+                p.Revives, p.Recalls, MiningRules.BlessingsLeft(p, DateTime.UtcNow), p.Bombs, MiningRules.BombCap(p), p.GreaterPotions,
+                p.Quests, p.QuestsDone);
 
         private static MiningScore ToScore(MiningProfile p) => new(p.Username, p.Renown, MiningRules.BestGear(p), p.DeepestDepth, p.NodesBroken, p.ForgeLevel, p.HouseLevel, p.Coins, p.Mined.GetValueOrDefault(MiningRules.Diamond), p.Achievements.Count);
     }

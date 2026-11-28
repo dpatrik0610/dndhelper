@@ -103,6 +103,15 @@ namespace dndhelper.Controllers
         public async Task<ActionResult<MiningState>> Follow(string key) =>
             Ok(await _mining.FollowAsync(UserId, Username, key == "none" ? null : key));
 
+        [HttpPost("me/quests/{id}/accept")]
+        public async Task<ActionResult<MiningState>> AcceptQuest(string id) => Ok(await _mining.AcceptQuestAsync(UserId, Username, id));
+
+        [HttpPost("me/quests/{id}/abandon")]
+        public async Task<ActionResult<MiningState>> AbandonQuest(string id) => Ok(await _mining.AbandonQuestAsync(UserId, Username, id));
+
+        [HttpPost("me/quests/{id}/turnin")]
+        public Task<ActionResult<MiningState>> TurnInQuest(string id) => Scored(_mining.TurnInQuestAsync(UserId, Username, id));
+
         [HttpGet("scoreboard")]
         public async Task<ActionResult<List<MiningScore>>> Scoreboard() => Ok(await _mining.ScoreboardAsync());
 

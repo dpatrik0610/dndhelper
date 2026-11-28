@@ -351,7 +351,7 @@ namespace dndhelper.Services
             return tier <= 0 ? s.Starter : $"{SetNames[tier]} {s.Noun}";
         }
 
-        private static long Nice(double x)
+        internal static long Nice(double x)
         {
             if (x < 100) return (long)Math.Round(x);
             var step = Math.Pow(10, Math.Floor(Math.Log10(x)) - 1);
@@ -961,12 +961,12 @@ namespace dndhelper.Services
             p.Trip = null;
         }
 
-        private static void AtCamp(MiningProfile p)
+        internal static void AtCamp(MiningProfile p)
         {
             if (p.Trip != null) throw new InvalidOperationException("Ride the lift back to camp first.");
         }
 
-        private static void Pay(MiningProfile p, Dictionary<string, long> cost)
+        internal static void Pay(MiningProfile p, Dictionary<string, long> cost)
         {
             if (cost.Any(c => p.Ores.GetValueOrDefault(c.Key) < c.Value)) throw new InvalidOperationException("Not enough ore.");
             foreach (var (key, amount) in cost) p.Ores[key] -= amount;

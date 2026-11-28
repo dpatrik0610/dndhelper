@@ -46,8 +46,34 @@ namespace dndhelper.Models
         public int DeepestDepth { get; set; } = 1;
         public Dictionary<string, long> Feats { get; set; } = new();
         public List<string> Achievements { get; set; } = new();
+        public List<MiningQuest> Quests { get; set; } = new();
+        public string QuestBoard { get; set; } = string.Empty;
+        public int QuestsDone { get; set; }
         public int Version { get; set; }
         public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    }
+
+    public class MiningQuest
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Rank { get; set; } = "easy";
+        public string Title { get; set; } = string.Empty;
+        public string Line { get; set; } = string.Empty;
+        public int Depth { get; set; } = 1;
+        public List<MiningQuestNeed> Needs { get; set; } = new();
+        public long Coins { get; set; }
+        public Dictionary<string, long> Reward { get; set; } = new();
+        public int Minutes { get; set; }
+        public DateTime? Due { get; set; }
+        public DateTime? Opens { get; set; }
+    }
+
+    public class MiningQuestNeed
+    {
+        public string Kind { get; set; } = "ore";
+        public string Key { get; set; } = string.Empty;
+        public long Count { get; set; }
+        public long Done { get; set; }
     }
 
     public class MiningTrip
