@@ -12,6 +12,7 @@ namespace dndhelper.Services
         public sealed record Slot(string Key, string Noun, string Starter, string Stat, double CostMult);
         public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth, int Reach, bool Wide, bool Vein, int OreSight, int SetBonus, double Armor, bool ChainCrit, double DashMult, int DashTiles, int DashMs);
         public sealed record Forge(int Level, string Name, int MaxTier, double Discount, Dictionary<string, long>? Cost);
+        public sealed record Alloy(string Key, string Name, string Color, string Lore, int Tier, Dictionary<string, long> Recipe);
         public sealed record Pet(string Key, string Name, int Tier, bool Mythic, Dictionary<string, long> Cost);
         public sealed record House(int Level, string Name, long Cost, double SellBonus, int Belt);
         public sealed record Depth(int Number, string Name, long StoneHp, long SealHp, long MonsterHp, long MonsterDamage, long KillLoot);
@@ -139,8 +140,8 @@ namespace dndhelper.Services
             ("platinum", "Platinum", "#cfd4d8", "Heavy, rare and pressed into the coins of kings."),
             ("feverIron", "Fever Iron", "#e0503a", "Always warm, as if the mountain still remembers its fire."),
             ("darksteel", "Darksteel", "#7a8296", "A dwarven secret: iron that never rusts and never forgets."),
-            ("hizagkuur", "Hizagkuur", "#c07a3a", "Dwarf-bronze that shrugs off a lightning bolt."),
-            ("byeshk", "Byeshk", "#a46ad6", "A purple metal that bites things from beyond the stars."),
+            ("hizagkuur", "Hizagkuur", "#c07a3a", "Dwarf-bronze that drinks lightning, and lets it all go on whoever breaks it. Step back, or bomb it."),
+            ("byeshk", "Byeshk", "#a46ad6", "A purple metal that bites things from beyond the stars, and anyone who lingers near it. Bomb it from afar."),
             ("flametouchedIron", "Flametouched Iron", "#ff8a33", "Kissed by the Silver Flame. Fiends fear its edge."),
             ("targath", "Targath", "#c9d6e2", "The Mror dwarves' answer to silver, and they'll tell you it's better."),
             ("dlarun", "Dlarun", "#f4eee0", "Bone-pale, light as ash, maddening to forge."),
@@ -181,6 +182,29 @@ namespace dndhelper.Services
             new(9, "Starfall Forge", 10, 0.20, ForgeCost(9, "mithral", "arandur", "dlarun")),
             new(10, "Starheart Forge", 10, 0.25, ForgeCost(10, "starmetal", "adamantine", "khyberDragonshard")),
         };
+
+        public const int AlloyFrom = 4;
+        public const int MaxSmelt = 1000;
+
+        public static readonly Alloy[] Alloys =
+        {
+            new("rimebronze", "Rimebronze", "#8fb8cc", "Cold iron folded into plain tin until it rings like a bell in the frost.", 4,
+                new() { ["coldIron"] = 3, ["tin"] = 8 }),
+            new("emberbrass", "Emberbrass", "#e8743a", "Copper drinks the fever iron's heat and never gives it back.", 5,
+                new() { ["feverIron"] = 3, ["copper"] = 8 }),
+            new("stormsilver", "Stormsilver", "#a8c0f0", "Hizagkuur shrugs off lightning; silver remembers it. Together they hum before a storm.", 6,
+                new() { ["hizagkuur"] = 3, ["silver"] = 8 }),
+            new("flamegilt", "Flamegilt", "#ffb347", "Gold poured over flametouched iron while the Silver Flame still burns in it.", 7,
+                new() { ["flametouchedIron"] = 3, ["gold"] = 8 }),
+            new("wraithplate", "Wraithplate", "#e2dcef", "Bone-pale dlarun bound in platinum: armour that weighs almost nothing at all.", 8,
+                new() { ["dlarun"] = 3, ["platinum"] = 8 }),
+            new("moonsteel", "Moonsteel", "#9fd4ff", "Mithral, darksteel and honest iron, folded a thousand times under a full moon.", 9,
+                new() { ["mithral"] = 2, ["darksteel"] = 4, ["iron"] = 8 }),
+            new("heavensteel", "Heavensteel", "#c8b8ff", "Starmetal will only marry metals from every depth it fell through on the way down.", 10,
+                new() { ["starmetal"] = 2, ["byeshk"] = 3, ["electrum"] = 5, ["copper"] = 8 }),
+        };
+
+        public static Alloy AlloyFor(int tier) => Alloys.First(a => a.Tier == tier);
 
         public static readonly Pet[] Pets = new (string Key, string Name)[]
         {
@@ -288,6 +312,16 @@ namespace dndhelper.Services
             ["pickaxe"] = 6, ["gauntlets"] = 4, ["helm"] = 4, ["charm"] = 5, ["satchel"] = 3, ["boots"] = 4,
         };
 
+        private static readonly Dictionary<string, (int Back, double Share)[]> AlloyMix = new()
+        {
+            ["pickaxe"] = new[] { (0, 1.0), (1, 0.5) },
+            ["gauntlets"] = new[] { (0, 1.0), (2, 0.4) },
+            ["helm"] = new[] { (0, 0.8), (1, 0.6) },
+            ["charm"] = new[] { (0, 0.9), (3, 0.5) },
+            ["satchel"] = new[] { (0, 0.7), (2, 0.7) },
+            ["boots"] = new[] { (0, 0.8), (1, 0.3), (3, 0.3) },
+        };
+
         public static Dictionary<string, long> Cost(string slot, int tier)
         {
             var s = Slots.First(x => x.Key == slot);
@@ -300,6 +334,8 @@ namespace dndhelper.Services
                 cost[Ores[i].Key] = cost.GetValueOrDefault(Ores[i].Key) + Nice(scale * share);
             }
             if (tier == CoreTier) cost[MagmaCore] = CoreNeeds[slot];
+            foreach (var (back, share) in AlloyMix[slot])
+                if (tier - back >= AlloyFrom) cost[AlloyFor(tier - back).Key] = Nice(scale * 0.08 * share);
             return cost;
         }
 
@@ -355,6 +391,8 @@ namespace dndhelper.Services
             _ => OreIndex(cell) is var i and >= 0 ? Ores[i].Hardness : 0,
         };
 
+        public static readonly HashSet<string> Scattered = new() { "hizagkuur", "byeshk" };
+
         public static (string Map, int? Motherlode) Generate(int depth, double luck, Random rng, bool ledger = false)
         {
             var (W, H) = SizeOf(depth);
@@ -386,17 +424,28 @@ namespace dndhelper.Services
             }
 
             var odds = Odds(depth, luck);
-            for (var i = 0; i < (int)Math.Round(100 * scale); i++)
+            void Vein(char ore, int x, int y, int n)
             {
-                var ore = OreChar(Roll(odds, rng));
-                int x = rng.Next(1, W - 1), y = rng.Next(5, H - 1);
-                for (var n = rng.Next(2, 7); n > 0; n--)
+                for (; n > 0; n--)
                 {
                     var k = y * W + x;
                     if (m[k] == Stone) m[k] = ore;
                     x = Math.Clamp(x + rng.Next(-1, 2), 1, W - 2);
                     y = Math.Clamp(y + rng.Next(-1, 2), 5, H - 2);
                 }
+            }
+
+            for (var i = 0; i < (int)Math.Round(100 * scale); i++)
+            {
+                var o = Roll(odds, rng);
+                int x = rng.Next(1, W - 1), y = rng.Next(5, H - 1);
+                if (!Scattered.Contains(Ores[o].Key))
+                {
+                    Vein(OreChar(o), x, y, rng.Next(2, 7));
+                    continue;
+                }
+                for (var c = 0; c < 3; c++)
+                    Vein(OreChar(o), Math.Clamp(x + rng.Next(-5, 6), 1, W - 2), Math.Clamp(y + rng.Next(-4, 5), 5, H - 2), rng.Next(1, 3));
             }
 
             for (int chests = (int)Math.Round(rng.Next(1, 4) * scale), tries = 0; chests > 0 && tries < 2000; tries++)
@@ -936,10 +985,20 @@ namespace dndhelper.Services
             }
             var next = Best(p, slot) + 1;
             if (next > MaxTier) throw new InvalidOperationException("That piece is already as good as it gets.");
-            if (next > Forges[p.ForgeLevel - 1].MaxTier) throw new InvalidOperationException("Your forge doesn't burn hot enough for that metal. Upgrade it first.");
+            if (next > Forges[p.ForgeLevel - 1].MaxTier) throw new InvalidOperationException("Thora can't work that metal until the forge burns hotter. Rebuild it first.");
             Pay(p, Discounted(Cost(slot, next), p.ForgeLevel));
             p.Forged[slot] = next;
             p.Gear[slot] = next;
+        }
+
+        public static void Smelt(MiningProfile p, string key, int count)
+        {
+            AtCamp(p);
+            var alloy = Alloys.FirstOrDefault(a => a.Key == key) ?? throw new ArgumentException("The forge doesn't know that alloy.");
+            if (count < 1 || count > MaxSmelt) throw new InvalidOperationException($"Smelt between 1 and {MaxSmelt} bars at a time.");
+            if (alloy.Tier > Forges[p.ForgeLevel - 1].MaxTier) throw new InvalidOperationException($"Your forge doesn't burn hot enough for {alloy.Name}. Rebuild it first.");
+            Pay(p, alloy.Recipe.ToDictionary(r => r.Key, r => r.Value * count));
+            p.Ores[key] = p.Ores.GetValueOrDefault(key) + count;
         }
 
         public static int Best(MiningProfile p, string slot) => Math.Max(TierOf(p.Forged, slot), TierOf(p.Gear, slot));

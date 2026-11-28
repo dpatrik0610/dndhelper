@@ -29,7 +29,7 @@ namespace dndhelper.Services
         MiningRules.Ore[] Ores, List<MiningSlotInfo> Slots, MiningRules.Forge[] Forges, MiningRules.Pet[] Pets,
         MiningRules.Depth[] Depths, int MapW, int MapH, int LiftX, int LiftY, int FoxNeeds,
         MiningRules.House[] Houses, int MaxTorchStock, long TorchPrice, long PotionPrice, long FireboltPrice, double Overload, double MossBuys,
-        Dictionary<string, long> Church, int MaxRevives, int MaxRecalls, int MaxBlessingMinutes);
+        Dictionary<string, long> Church, int MaxRevives, int MaxRecalls, int MaxBlessingMinutes, MiningRules.Alloy[] Alloys);
     public record MiningScore(string Username, long Renown, Dictionary<string, int> Gear, int DeepestDepth, long NodesBroken, int ForgeLevel, int HouseLevel, long Coins, long Diamonds, int Achievements);
 
     public class MiningService
@@ -47,7 +47,7 @@ namespace dndhelper.Services
             MiningRules.Depths,
             MiningRules.MapW, MiningRules.MapH, MiningRules.LiftX, MiningRules.LiftY, MiningRules.FoxNeeds,
             MiningRules.Houses, MiningRules.MaxTorchStock, MiningRules.TorchPrice, MiningRules.PotionPrice, MiningRules.FireboltPrice, MiningRules.Overload, MiningRules.MossBuys,
-            MiningRules.ChurchWares, MiningRules.MaxRevives, MiningRules.MaxRecalls, MiningRules.MaxBlessingMinutes);
+            MiningRules.ChurchWares, MiningRules.MaxRevives, MiningRules.MaxRecalls, MiningRules.MaxBlessingMinutes, MiningRules.Alloys);
 
         private static bool _indexesCreated;
         private readonly IMongoCollection<MiningProfile> _profiles;
@@ -100,6 +100,9 @@ namespace dndhelper.Services
             _logger.Information("Mining: {Username} forged {Gear}", username, MiningRules.GearName(slot, result.State.Gear[slot]));
             return result;
         }
+
+        public Task<MiningState> SmeltAsync(string userId, string username, string key, int count) =>
+            UpdateAsync(userId, username, p => MiningRules.Smelt(p, key, count));
 
         public Task<(MiningState State, MiningScore Score)> UpgradeForgeAsync(string userId, string username) =>
             UpdateScoredAsync(userId, username, MiningRules.UpgradeForge);

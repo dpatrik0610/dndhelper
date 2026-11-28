@@ -51,6 +51,9 @@ namespace dndhelper.Controllers
         [HttpPost("me/forge")]
         public Task<ActionResult<MiningState>> Forge() => Scored(_mining.UpgradeForgeAsync(UserId, Username));
 
+        [HttpPost("me/smelt/{key}/{count:int}")]
+        public async Task<ActionResult<MiningState>> Smelt(string key, int count) => Ok(await _mining.SmeltAsync(UserId, Username, key, count));
+
         [HttpPost("me/pets/{key}")]
         public async Task<ActionResult<MiningState>> BuyPet(string key) => Ok(await _mining.BuyPetAsync(UserId, Username, key));
 
