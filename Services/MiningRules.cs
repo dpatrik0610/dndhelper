@@ -63,6 +63,8 @@ namespace dndhelper.Services
         public const int BombRadius = 7;
         public const int BombBigBagTier = 7;
         public static int BombCap(MiningProfile p) => TierOf(p.Gear, "satchel") >= BombBigBagTier ? 5 : 3;
+        public const string Greater = "greater";
+        public const long GreaterPotionPrice = 1_200;
         public const string Revive = "revive";
         public const string Recall = "recall";
         public const long RevivePrice = 50_000;
@@ -76,7 +78,7 @@ namespace dndhelper.Services
 
         private static Dictionary<string, long> BuildChurch()
         {
-            var wares = new Dictionary<string, long> { ["potion"] = PotionPrice, [Revive] = RevivePrice, [Recall] = RecallPrice };
+            var wares = new Dictionary<string, long> { [Greater] = GreaterPotionPrice, [Revive] = RevivePrice, [Recall] = RecallPrice };
             foreach (var (kind, perMinute) in BlessingKinds)
                 foreach (var minutes in BlessingMinutes)
                     wares[$"{kind}-{minutes}"] = perMinute * (minutes == 1 ? 1 : minutes == 5 ? 4 : 7);
@@ -521,7 +523,7 @@ namespace dndhelper.Services
             var room = item switch
             {
                 "torch" => MaxTorchStock - p.TorchStock,
-                "potion" => Belt(p) - p.Potions,
+                "potion" or Greater => Belt(p) - p.Potions - p.GreaterPotions,
                 _ when boon => p.Trip?.Boons.Contains(item) == false ? 1 : 0,
                 Fireball => p.Firebolt && !p.Fireball ? 1 : 0,
                 Bomb => BombCap(p) - p.Bombs,
@@ -531,7 +533,7 @@ namespace dndhelper.Services
                 throw new InvalidOperationException(item switch
                 {
                     "torch" => "Your torch bundle can't hold that many.",
-                    "potion" => "Your belt can't hold that many potions.",
+                    "potion" or Greater => "Your belt can't hold that many potions.",
                     _ when boon => "Moss only had the one.",
                     Fireball => p.Fireball ? "You already know Fireball." : "Learn Firebolt first.",
                     Bomb => "Your bomb bag is full.",
@@ -540,6 +542,7 @@ namespace dndhelper.Services
             PayCoins(p, price * count);
             if (item == "torch") p.TorchStock += count;
             else if (item == "potion") p.Potions += count;
+            else if (item == Greater) p.GreaterPotions += count;
             else if (boon)
             {
                 p.Trip!.Boons.Add(item);
@@ -554,7 +557,7 @@ namespace dndhelper.Services
         {
             AtCamp(p);
             if (!ChurchWares.TryGetValue(item, out var price)) throw new ArgumentException("Sister Maren doesn't offer that.");
-            if (item == "potion")
+            if (item == Greater)
             {
                 Deliver(p, item, 1, price);
                 return;
@@ -701,7 +704,7 @@ namespace dndhelper.Services
             return n;
         }
 
-        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, IReadOnlyList<int> mimics, int drank, DateTime now, Random rng, int salamanders = 0, IReadOnlyList<Blast>? blasts = null)
+        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, IReadOnlyList<int> mimics, int drank, DateTime now, Random rng, int salamanders = 0, IReadOnlyList<Blast>? blasts = null, int drankGreater = 0)
         {
             var trip = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");
             var st = StatsFor(p.Gear);
@@ -798,6 +801,7 @@ namespace dndhelper.Services
                 Loot(p, drops, finds, i, trip.Depth, st.Luck + 0.6, 6, depth.KillLoot * 3, rng);
             }
             p.Potions -= Math.Clamp(drank, 0, p.Potions);
+            p.GreaterPotions -= Math.Clamp(drankGreater, 0, p.GreaterPotions);
             trip.Map = new string(m);
 
             foreach (var i in ladders)

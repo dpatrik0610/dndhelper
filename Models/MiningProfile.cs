@@ -24,6 +24,7 @@ namespace dndhelper.Models
         public bool Firebolt { get; set; }
         public bool Fireball { get; set; }
         public int Potions { get; set; }
+        public int GreaterPotions { get; set; }
         public int Revives { get; set; }
         public int Recalls { get; set; }
         public int Bombs { get; set; }
