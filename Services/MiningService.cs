@@ -94,7 +94,7 @@ namespace dndhelper.Services
             var killsBefore = p.Kills;
             var outcome = MiningRules.Dig(p, request.Breaks ?? new(), request.Ladders ?? new(), request.Torches ?? new(),
                 request.Kills, request.Mimics ?? new(), request.Drank, now, Random.Shared, request.Salamanders, request.Bombs, request.DrankGreater, request.Wyrm);
-            MiningQuests.Dug(p, depthBefore, outcome.Drops, p.Kills - killsBefore);
+            MiningQuests.Dug(p, depthBefore, outcome.MinedOre, p.Kills - killsBefore);
             if (outcome.Descended) MiningQuests.Tend(p, now, Random.Shared);
             else MiningRules.Vitals(p, request.Hp, request.Pos);
             await SaveAsync(p);
@@ -160,11 +160,7 @@ namespace dndhelper.Services
             UpdateScoredAsync(userId, username, MiningRules.UseRecall);
 
         public Task<MiningState> TakePileAsync(string userId, string username, Dictionary<string, long> take) =>
-            UpdateAsync(userId, username, p =>
-            {
-                MiningRules.TakePile(p, take);
-                MiningQuests.Dug(p, p.Trip!.Depth, take);
-            });
+            UpdateAsync(userId, username, p => MiningRules.TakePile(p, take));
 
         public Task<MiningState> DropAsync(string userId, string username, string key, long amount) =>
             UpdateAsync(userId, username, p => MiningRules.Drop(p, key, amount));

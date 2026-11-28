@@ -190,10 +190,10 @@ namespace dndhelper.Services
         private static IEnumerable<MiningQuestNeed> Open(MiningProfile p, string kind, Func<MiningQuest, bool> where) =>
             p.Quests.Where(q => q.Due != null && where(q)).SelectMany(q => q.Needs).Where(n => n.Kind == kind && n.Done < n.Count);
 
-        public static void Dug(MiningProfile p, int depth, IReadOnlyDictionary<string, long> drops, long kills = 0)
+        public static void Dug(MiningProfile p, int depth, IReadOnlyDictionary<string, long> minedOre, long kills)
         {
             foreach (var n in Open(p, Ore, q => q.Depth == depth))
-                n.Done = Math.Min(n.Count, n.Done + drops.GetValueOrDefault(n.Key));
+                n.Done = Math.Min(n.Count, n.Done + minedOre.GetValueOrDefault(n.Key));
             if (kills > 0)
                 foreach (var n in Open(p, Kill, q => q.Depth == depth))
                     n.Done = Math.Min(n.Count, n.Done + kills);

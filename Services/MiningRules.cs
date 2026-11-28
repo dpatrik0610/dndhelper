@@ -19,7 +19,8 @@ namespace dndhelper.Services
         public sealed record Break(int I, int S, int C);
         public sealed record Blast(int I, int After);
         public sealed record LootFind(int I, Dictionary<string, long> Ores);
-        public sealed record DigOutcome(Dictionary<string, long> Drops, bool Resync, bool Descended, int Cores = 0, List<LootFind>? Loot = null, int Diamonds = 0, long WyrmCoins = 0, bool Bag = false);
+        public sealed record DigOutcome(Dictionary<string, long> Drops, IReadOnlyDictionary<string, long> MinedOre,
+            bool Resync, bool Descended, int Cores = 0, List<LootFind>? Loot = null, int Diamonds = 0, long WyrmCoins = 0, bool Bag = false);
 
         public const int MaxTier = 10;
         public const int MaxDepth = 10;
@@ -799,6 +800,7 @@ namespace dndhelper.Services
             var finds = new List<LootFind>();
             var diamonds = 0;
             var resync = false;
+            var minedOre = new Dictionary<string, long>();
             var area = 1.0 + (st.Wide ? 3 : 0) + (st.Vein ? 3 : 0) + (st.ChainCrit ? 1 : 0);
 
             void Smash(int i, char cell)
@@ -818,7 +820,9 @@ namespace dndhelper.Services
                 if (ore < 0) return;
                 p.NodesBroken++;
                 var amount = (long)Math.Floor(st.Yield) + (rng.NextDouble() < st.Yield % 1 ? 1 : 0) + (p.Pet == "ferret" ? 1 : 0);
-                Stash(p, drops, Ores[ore].Key, amount);
+                var key = Ores[ore].Key;
+                var collected = Stash(p, drops, key, amount);
+                if (collected > 0) minedOre[key] = minedOre.GetValueOrDefault(key) + collected;
             }
 
             bool Detonate(int at)
@@ -872,7 +876,7 @@ namespace dndhelper.Services
                 {
                     p.DeepestDepth = Math.Max(p.DeepestDepth, trip.Depth + 1);
                     StartTrip(p, trip.Depth + 1, rng, trip.Satchel);
-                    return new DigOutcome(drops, false, true, 0, finds, diamonds);
+                    return new DigOutcome(drops, minedOre, false, true, Loot: finds, Diamonds: diamonds);
                 }
                 Smash(b.I, cell);
             }
@@ -924,7 +928,7 @@ namespace dndhelper.Services
                     if (rng.NextDouble() < CoreChance) cores++;
             if (cores > 0) p.Ores[MagmaCore] = p.Ores.GetValueOrDefault(MagmaCore) + cores;
 
-            return new DigOutcome(drops, resync, false, cores, finds, diamonds, wyrmCoins, bag);
+            return new DigOutcome(drops, minedOre, resync, false, cores, finds, diamonds, wyrmCoins, bag);
         }
 
         private static void Loot(MiningProfile p, Dictionary<string, long> drops, List<LootFind> finds, int cell, int depth, double luck, int rolls, long each, Random rng)
