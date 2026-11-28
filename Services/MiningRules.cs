@@ -138,7 +138,7 @@ namespace dndhelper.Services
             ("gold", "Gold", "#f2c14e", "A dragon can smell a vein of it through a mile of stone."),
             ("electrum", "Electrum", "#e3d27f", "Gold and silver, wed by the earth itself."),
             ("coldIron", "Cold Iron", "#6f90ab", "Forged without fire. The fey flinch at its touch."),
-            ("platinum", "Platinum", "#9fbee6", "Heavy, rare and pressed into the coins of kings."),
+            ("platinum", "Platinum", "#5898f2", "Heavy, rare and pressed into the coins of kings."),
             ("feverIron", "Fever Iron", "#e0503a", "Always warm, as if the mountain still remembers its fire."),
             ("darksteel", "Darksteel", "#7a8296", "A dwarven secret: iron that never rusts and never forgets."),
             ("hizagkuur", "Hizagkuur", "#c07a3a", "Dwarf-bronze that drinks lightning, and lets it all go on whoever breaks it. Step back, or bomb it."),
