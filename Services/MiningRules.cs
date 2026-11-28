@@ -28,6 +28,9 @@ namespace dndhelper.Services
         public const double KillEverySeconds = 5;
         public const int MapW = 80;
         public const int MapH = 50;
+        public const int BigFrom = 5;
+        public const int TallFrom = 7;
+        public static (int W, int H) SizeOf(int depth) => depth >= TallFrom ? (112, 140) : depth >= BigFrom ? (112, 70) : (MapW, MapH);
         public const int LiftX = 3;
         public const int LiftY = 2;
         public const char Bedrock = '#';
@@ -354,50 +357,52 @@ namespace dndhelper.Services
 
         public static (string Map, int? Motherlode) Generate(int depth, double luck, Random rng, bool ledger = false)
         {
-            var m = new char[MapW * MapH];
-            for (var y = 0; y < MapH; y++)
-                for (var x = 0; x < MapW; x++)
-                    m[y * MapW + x] = x == 0 || x == MapW - 1 || y == 0 ? Bedrock
-                        : y == MapH - 1 ? (depth < MaxDepth ? Seal : Bedrock)
+            var (W, H) = SizeOf(depth);
+            var scale = W * H / (double)(MapW * MapH);
+            var m = new char[W * H];
+            for (var y = 0; y < H; y++)
+                for (var x = 0; x < W; x++)
+                    m[y * W + x] = x == 0 || x == W - 1 || y == 0 ? Bedrock
+                        : y == H - 1 ? (depth < MaxDepth ? Seal : Bedrock)
                         : Stone;
 
             void Carve(int x, int y)
             {
-                if (x > 0 && x < MapW - 1 && y > 0 && y < MapH - 2) m[y * MapW + x] = Open;
+                if (x > 0 && x < W - 1 && y > 0 && y < H - 2) m[y * W + x] = Open;
             }
 
-            for (var i = 0; i < 16; i++)
+            for (var i = 0; i < (int)Math.Round(16 * scale); i++)
             {
-                int x = rng.Next(6, MapW - 6), y = rng.Next(8, MapH - 4), dx = rng.Next(2) * 2 - 1, dy = 0;
+                int x = rng.Next(6, W - 6), y = rng.Next(8, H - 4), dx = rng.Next(2) * 2 - 1, dy = 0;
                 for (var len = rng.Next(14, 46); len > 0; len--)
                 {
                     Carve(x, y);
                     Carve(x, y - 1);
                     if (rng.NextDouble() < 0.3)
                         (dx, dy) = rng.Next(4) switch { 0 => (1, 0), 1 => (-1, 0), 2 => (0, 1), _ => (0, -1) };
-                    x = Math.Clamp(x + dx, 1, MapW - 2);
-                    y = Math.Clamp(y + dy, 2, MapH - 3);
+                    x = Math.Clamp(x + dx, 1, W - 2);
+                    y = Math.Clamp(y + dy, 2, H - 3);
                 }
             }
 
             var odds = Odds(depth, luck);
-            for (var i = 0; i < 100; i++)
+            for (var i = 0; i < (int)Math.Round(100 * scale); i++)
             {
                 var ore = OreChar(Roll(odds, rng));
-                int x = rng.Next(1, MapW - 1), y = rng.Next(5, MapH - 1);
+                int x = rng.Next(1, W - 1), y = rng.Next(5, H - 1);
                 for (var n = rng.Next(2, 7); n > 0; n--)
                 {
-                    var k = y * MapW + x;
+                    var k = y * W + x;
                     if (m[k] == Stone) m[k] = ore;
-                    x = Math.Clamp(x + rng.Next(-1, 2), 1, MapW - 2);
-                    y = Math.Clamp(y + rng.Next(-1, 2), 5, MapH - 2);
+                    x = Math.Clamp(x + rng.Next(-1, 2), 1, W - 2);
+                    y = Math.Clamp(y + rng.Next(-1, 2), 5, H - 2);
                 }
             }
 
-            for (int chests = rng.Next(1, 4), tries = 0; chests > 0 && tries < 2000; tries++)
+            for (int chests = (int)Math.Round(rng.Next(1, 4) * scale), tries = 0; chests > 0 && tries < 2000; tries++)
             {
-                var k = rng.Next(4, MapH - 3) * MapW + rng.Next(10, MapW - 2);
-                if (m[k] != Open || m[k + MapW] == Open) continue;
+                var k = rng.Next(4, H - 3) * W + rng.Next(10, W - 2);
+                if (m[k] != Open || m[k + W] == Open) continue;
                 var roll = rng.NextDouble();
                 m[k] = depth >= MimicFrom && roll < 0.12 ? Mimic : roll < 0.2 ? GildedChest : roll < 0.45 ? IronChest : Chest;
                 chests--;
@@ -405,7 +410,7 @@ namespace dndhelper.Services
 
             for (int geodes = (rng.NextDouble() < 0.55 ? 1 : 0) + (rng.NextDouble() < 0.15 ? 1 : 0), tries = 0; geodes > 0 && tries < 500; tries++)
             {
-                var k = rng.Next(8, MapH - 3) * MapW + rng.Next(10, MapW - 2);
+                var k = rng.Next(8, H - 3) * W + rng.Next(10, W - 2);
                 if (m[k] != Stone) continue;
                 m[k] = Geode;
                 geodes--;
@@ -414,7 +419,7 @@ namespace dndhelper.Services
             if (depth >= DiamondFrom && rng.NextDouble() < DiamondChance)
                 for (var tries = 0; tries < 500; tries++)
                 {
-                    var k = rng.Next(12, MapH - 3) * MapW + rng.Next(10, MapW - 2);
+                    var k = rng.Next(12, H - 3) * W + rng.Next(10, W - 2);
                     if (m[k] != Stone) continue;
                     m[k] = DiamondCell;
                     break;
@@ -423,24 +428,24 @@ namespace dndhelper.Services
             int? motherlode = null;
             if (rng.NextDouble() < MotherlodeChance)
             {
-                int cx = rng.Next(14, MapW - 6), cy = rng.Next(12, MapH - 6);
+                int cx = rng.Next(14, W - 6), cy = rng.Next(12, H - 6);
                 var rich = OreChar(Window(depth).Hi);
                 for (var y = cy - 3; y <= cy + 3; y++)
                     for (var x = cx - 4; x <= cx + 4; x++)
                     {
-                        var k = y * MapW + x;
+                        var k = y * W + x;
                         if ((x - cx) * (x - cx) / 16.0 + (y - cy) * (y - cy) / 7.0 <= 1 && (m[k] == Stone || OreIndex(m[k]) >= 0)) m[k] = rich;
                     }
-                motherlode = cy * MapW + cx;
+                motherlode = cy * W + cx;
             }
 
             for (var y = 1; y <= LiftY; y++)
                 for (var x = 1; x <= LandingW; x++)
-                    m[y * MapW + x] = Open;
+                    m[y * W + x] = Open;
 
             for (var tries = 0; ledger && tries < 500; tries++)
             {
-                var k = rng.Next(12, MapH - 3) * MapW + rng.Next(14, MapW - 2);
+                var k = rng.Next(12, H - 3) * W + rng.Next(14, W - 2);
                 if (m[k] != Stone) continue;
                 m[k] = Ledger;
                 break;
@@ -448,12 +453,12 @@ namespace dndhelper.Services
             return (new string(m), motherlode);
         }
 
-        private static bool BordersOpen(char[] m, int i)
+        private static bool BordersOpen(char[] m, int i, int w)
         {
-            int x = i % MapW, y = i / MapW;
+            int x = i % w, y = i / w;
             bool Clear(int k) => m[k] == Open || m[k] == Mimic;
-            return (x > 0 && Clear(i - 1)) || (x < MapW - 1 && Clear(i + 1))
-                || (y > 0 && Clear(i - MapW)) || (y < MapH - 1 && Clear(i + MapW));
+            return (x > 0 && Clear(i - 1)) || (x < w - 1 && Clear(i + 1))
+                || (y > 0 && Clear(i - w)) || (y < (m.Length / w) - 1 && Clear(i + w));
         }
 
         public static void StartTrip(MiningProfile p, int depth, Random rng, Dictionary<string, long>? satchel = null)
@@ -464,6 +469,7 @@ namespace dndhelper.Services
                 Depth = depth,
                 Map = layout,
                 Motherlode = motherlode,
+                W = SizeOf(depth).W,
                 Satchel = satchel ?? new Dictionary<string, long>(),
             };
             if (depth >= WyrmFrom && rng.NextDouble() < WyrmChance) CarveLair(p.Trip, rng);
@@ -471,8 +477,8 @@ namespace dndhelper.Services
             var map = p.Trip.Map;
             for (var tries = 0; tries < 2000; tries++)
             {
-                var k = rng.Next(3, MapH - 3) * MapW + rng.Next(12, MapW - 2);
-                if (map[k] != Open || map[k - MapW] != Open || map[k + MapW] == Open) continue;
+                var k = rng.Next(3, (map.Length / p.Trip.W) - 3) * p.Trip.W + rng.Next(12, p.Trip.W - 2);
+                if (map[k] != Open || map[k - p.Trip.W] != Open || map[k + p.Trip.W] == Open) continue;
                 p.Trip.Trader = k;
                 return;
             }
@@ -480,20 +486,21 @@ namespace dndhelper.Services
 
         public static void CarveLair(MiningTrip trip, Random rng)
         {
+            int W = trip.W, H = trip.Map.Length / trip.W;
             var m = trip.Map.ToCharArray();
-            var x0 = rng.Next(10, MapW - LairW - 2);
-            var y0 = rng.Next(10, MapH - LairH - 4);
+            var x0 = rng.Next(10, W - LairW - 2);
+            var y0 = rng.Next(10, H - LairH - 4);
             for (var y = y0; y < y0 + LairH; y++)
                 for (var x = x0; x < x0 + LairW; x++)
                 {
                     var edge = (y == y0 || y == y0 + LairH - 1) && (x < x0 + 3 || x >= x0 + LairW - 3);
-                    if (!edge) m[y * MapW + x] = Open;
+                    if (!edge) m[y * W + x] = Open;
                 }
             for (var x = x0 - 1; x <= x0 + LairW; x++)
-                if (m[(y0 + LairH) * MapW + x] == Open) m[(y0 + LairH) * MapW + x] = Stone;
+                if (m[(y0 + LairH) * W + x] == Open) m[(y0 + LairH) * W + x] = Stone;
             trip.Map = new string(m);
-            trip.Wyrm = (y0 + LairH - 1) * MapW + x0 + LairW / 2 - 2;
-            if (trip.Motherlode is { } ml && ml % MapW >= x0 && ml % MapW < x0 + LairW && ml / MapW >= y0 && ml / MapW < y0 + LairH) trip.Motherlode = null;
+            trip.Wyrm = (y0 + LairH - 1) * W + x0 + LairW / 2 - 2;
+            if (trip.Motherlode is { } ml && ml % W >= x0 && ml % W < x0 + LairW && ml / W >= y0 && ml / W < y0 + LairH) trip.Motherlode = null;
         }
 
         public static Dictionary<string, long>? Wares(MiningProfile p)
@@ -772,13 +779,13 @@ namespace dndhelper.Services
                     if (Math.Clamp(blast.After, 0, breaks.Count) != at) continue;
                     if (blast.I < 0 || blast.I >= m.Length || m[blast.I] != Open || p.Bombs <= 0) return false;
                     p.Bombs--;
-                    int cx = blast.I % MapW, cy = blast.I / MapW;
+                    int cx = blast.I % trip.W, cy = blast.I / trip.W;
                     for (var dy = -BombRadius; dy <= BombRadius; dy++)
                         for (var dx = -BombRadius; dx <= BombRadius; dx++)
                         {
                             int x = cx + dx, y = cy + dy;
-                            if (dx * dx + dy * dy > BombRadius * BombRadius || x < 0 || x >= MapW || y < 0 || y * MapW + x >= m.Length) continue;
-                            var i = y * MapW + x;
+                            if (dx * dx + dy * dy > BombRadius * BombRadius || x < 0 || x >= trip.W || y < 0 || y * trip.W + x >= m.Length) continue;
+                            var i = y * trip.W + x;
                             var cell = m[i];
                             if (cell is Open or Bedrock or Seal or Mimic) continue;
                             m[i] = Open;
@@ -799,7 +806,7 @@ namespace dndhelper.Services
                 var b = breaks[k];
                 var ok = b.I >= 0 && b.I < m.Length && b.S >= 1 && b.C >= 0 && b.C <= b.S && (b.C == 0 || st.CritZone > 0) && b.S / area <= p.Tokens;
                 var cell = ok ? m[b.I] : Bedrock;
-                ok = ok && cell != Bedrock && cell != Open && cell != Mimic && BordersOpen(m, b.I)
+                ok = ok && cell != Bedrock && cell != Open && cell != Mimic && BordersOpen(m, b.I, trip.W)
                     && Dealt(st, TierOf(p.Gear, "pickaxe"), cell, trip.Depth, b.S, b.C) >= HpOf(cell, trip.Depth)
                     && (cell != Seal || TierOf(p.Gear, "pickaxe") >= trip.Depth);
                 if (!ok)
