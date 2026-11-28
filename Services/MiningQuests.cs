@@ -12,7 +12,7 @@ namespace dndhelper.Services
         public const string Alloy = "alloy";
         public const string Kill = "kill";
 
-        private const int BoardVersion = 5;
+        private const int BoardVersion = 6;
         private const double HardDiamondChance = 0.25;
         private const double HardCoreChance = 0.25;
 
@@ -184,6 +184,7 @@ namespace dndhelper.Services
             foreach (var (key, n) in q.Reward) p.Ores[key] = p.Ores.GetValueOrDefault(key) + n;
             if (q.Reward.TryGetValue(MiningRules.Diamond, out var gems)) p.Mined[MiningRules.Diamond] = p.Mined.GetValueOrDefault(MiningRules.Diamond) + gems;
             p.QuestsDone++;
+            MiningRules.AddFeat(p, $"job-{q.Rank}");
             Refill(p, q, now, rng);
         }
 

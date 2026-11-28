@@ -11,7 +11,10 @@ namespace dndhelper.Services
         public sealed record Ore(string Key, string Name, string Color, string Lore, long Hardness, long Value);
         public sealed record Slot(string Key, string Noun, string Starter, string Stat, double CostMult);
         public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth, int Reach, bool Wide, bool Vein, int OreSight, int SetBonus, double Armor, bool ChainCrit, double DashMult, int DashTiles, int DashMs);
-        public sealed record Forge(int Level, string Name, int MaxTier, double Discount, Dictionary<string, long>? Cost);
+        public sealed record Forge(int Level, string Name, double Discount, Dictionary<string, long>? Cost, long CoinCost)
+        {
+            public int MaxTier => Level;
+        }
         public sealed record Alloy(string Key, string Name, string Color, string Lore, int Tier, Dictionary<string, long> Recipe);
         public sealed record Pet(string Key, string Name, int Tier, bool Mythic, Dictionary<string, long> Cost);
         public sealed record House(int Level, string Name, long Cost, double SellBonus, int Belt);
@@ -172,16 +175,16 @@ namespace dndhelper.Services
 
         public static readonly Forge[] Forges =
         {
-            new(1, "Fieldstone Forge", 2, 0, null),
-            new(2, "Mudbrick Hearth", 3, 0.03, ForgeCost(2, "copper", "tin", "iron")),
-            new(3, "Brick Kiln Forge", 4, 0.05, ForgeCost(3, "iron", "silver", "tin")),
-            new(4, "Iron-Banded Forge", 5, 0.08, ForgeCost(4, "gold", "electrum", "silver")),
-            new(5, "Dwarven Bellows Forge", 6, 0.10, ForgeCost(5, "coldIron", "platinum", "gold")),
-            new(6, "Deepstone Foundry", 7, 0.12, ForgeCost(6, "darksteel", "feverIron", "platinum")),
-            new(7, "Magma Forge", 8, 0.15, ForgeCost(7, "feverIron", "byeshk", "hizagkuur")),
-            new(8, "Flamewell Crucible", 9, 0.18, ForgeCost(8, "flametouchedIron", "targath", "byeshk")),
-            new(9, "Starfall Forge", 10, 0.20, ForgeCost(9, "mithral", "arandur", "dlarun")),
-            new(10, "Starheart Forge", 10, 0.25, ForgeCost(10, "starmetal", "adamantine", "khyberDragonshard")),
+            new(1, "Fieldstone Forge", 0, null, 0),
+            new(2, "Mudbrick Hearth", 0.03, ForgeCost(2, "copper", "tin", "iron"), 100),
+            new(3, "Brick Kiln Forge", 0.05, ForgeCost(3, "iron", "silver", "tin"), 300),
+            new(4, "Iron-Banded Forge", 0.08, ForgeCost(4, "gold", "electrum", "silver"), 1_000),
+            new(5, "Dwarven Bellows Forge", 0.10, ForgeCost(5, "coldIron", "platinum", "gold"), 3_000),
+            new(6, "Deepstone Foundry", 0.12, ForgeCost(6, "darksteel", "feverIron", "platinum"), 8_000),
+            new(7, "Magma Forge", 0.15, ForgeCost(7, "feverIron", "byeshk", "hizagkuur"), 20_000),
+            new(8, "Flamewell Crucible", 0.18, ForgeCost(8, "flametouchedIron", "targath", "byeshk"), 50_000),
+            new(9, "Starfall Forge", 0.20, ForgeCost(9, "mithral", "arandur", "dlarun"), 125_000),
+            new(10, "Starheart Forge", 0.25, ForgeCost(10, "starmetal", "adamantine", "khyberDragonshard"), 300_000),
         };
 
         public const int AlloyFrom = 4;
@@ -663,6 +666,7 @@ namespace dndhelper.Services
                 throw new InvalidOperationException($"A blessing can't hold more than {MaxBlessingMinutes} minutes at once.");
             PayCoins(p, price);
             p.Blessings[kind] = from.AddMinutes(minutes);
+            AddFeat(p, "chapel");
         }
 
         public static Dictionary<string, long> BlessingsLeft(MiningProfile p, DateTime now) =>
@@ -678,9 +682,11 @@ namespace dndhelper.Services
 
         public static void UseRecall(MiningProfile p)
         {
-            if (p.Trip == null) throw new InvalidOperationException("You're not in the mine.");
+            var trip = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");
             if (p.Recalls <= 0) throw new InvalidOperationException("You have no teleport scroll.");
             p.Recalls--;
+            AddFeat(p, "recall");
+            if (Carried(trip) >= StatsFor(p.Gear).Capacity) AddFeat(p, "fullRecall");
             Bank(p, false);
         }
 
@@ -797,10 +803,10 @@ namespace dndhelper.Services
             var depth = Depths[trip.Depth - 1];
             var m = trip.Map.ToCharArray();
             var drops = new Dictionary<string, long>();
+            var minedOre = new Dictionary<string, long>();
             var finds = new List<LootFind>();
             var diamonds = 0;
             var resync = false;
-            var minedOre = new Dictionary<string, long>();
             var area = 1.0 + (st.Wide ? 3 : 0) + (st.Vein ? 3 : 0) + (st.ChainCrit ? 1 : 0);
 
             void Smash(int i, char cell)
@@ -920,6 +926,7 @@ namespace dndhelper.Services
                 bag = p.WyrmKills == 0 && !HasHolding(p) && p.Ores.GetValueOrDefault(BagOfHolding) == 0;
                 if (bag) p.Ores[BagOfHolding] = 1;
                 p.WyrmKills++;
+                if (trip.Depth == MaxDepth) AddFeat(p, "wyrmDeep");
             }
 
             var cores = 0;
@@ -970,9 +977,10 @@ namespace dndhelper.Services
             if (p.Trip != null) throw new InvalidOperationException("Ride the lift back to camp first.");
         }
 
-        internal static void Pay(MiningProfile p, Dictionary<string, long> cost)
+        internal static void Pay(MiningProfile p, Dictionary<string, long> cost, long coins = 0)
         {
             if (cost.Any(c => p.Ores.GetValueOrDefault(c.Key) < c.Value)) throw new InvalidOperationException("Not enough ore.");
+            if (coins > 0) PayCoins(p, coins);
             foreach (var (key, amount) in cost) p.Ores[key] -= amount;
         }
 
@@ -1003,6 +1011,7 @@ namespace dndhelper.Services
             if (alloy.Tier > Forges[p.ForgeLevel - 1].MaxTier) throw new InvalidOperationException($"Your forge doesn't burn hot enough for {alloy.Name}. Rebuild it first.");
             Pay(p, alloy.Recipe.ToDictionary(r => r.Key, r => r.Value * count));
             p.Ores[key] = p.Ores.GetValueOrDefault(key) + count;
+            AddFeat(p, "smelted", count);
         }
 
         public static int Best(MiningProfile p, string slot) => Math.Max(TierOf(p.Forged, slot), TierOf(p.Gear, slot));
@@ -1033,7 +1042,8 @@ namespace dndhelper.Services
         {
             AtCamp(p);
             if (p.ForgeLevel >= MaxForge) throw new InvalidOperationException("The Starheart Forge is as hot as fire gets.");
-            Pay(p, Forges[p.ForgeLevel].Cost!);
+            var next = Forges[p.ForgeLevel];
+            Pay(p, next.Cost!, next.CoinCost);
             p.ForgeLevel++;
         }
 
@@ -1042,12 +1052,17 @@ namespace dndhelper.Services
             foreach (var (key, n) in counts ?? new Dictionary<string, long>())
             {
                 if (n <= 0 || !FeatKey.IsMatch(key)) continue;
-                if (!p.Feats.ContainsKey(key) && p.Feats.Count >= MaxFeatKinds) continue;
-                p.Feats[key] = p.Feats.GetValueOrDefault(key) + Math.Min(n, MaxFeatStep);
+                AddFeat(p, key, Math.Min(n, MaxFeatStep));
             }
             foreach (var id in unlocked ?? Array.Empty<string>())
                 if (FeatKey.IsMatch(id) && !p.Achievements.Contains(id) && p.Achievements.Count < MaxAchievements)
                     p.Achievements.Add(id);
+        }
+
+        internal static void AddFeat(MiningProfile p, string key, long count = 1)
+        {
+            if (p.Feats.TryGetValue(key, out var previous) || p.Feats.Count < MaxFeatKinds)
+                p.Feats[key] = previous + count;
         }
 
         public static bool FoxRevealed(MiningProfile p) =>

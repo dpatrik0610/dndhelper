@@ -18,12 +18,13 @@ namespace dndhelper.Services
         Dictionary<string, long> Feats, List<string> Achievements,
         long Coins, int HouseLevel, int TorchStock, int Belt, Dictionary<string, long> Prices, Dictionary<string, int> Forged, bool Fireball,
         int Revives, int Recalls, Dictionary<string, long> Blessings, int Bombs, int BombCap, int GreaterPotions,
-        List<MiningQuest> Quests, int QuestsDone);
+        List<MiningQuest> Quests, int QuestsDone, int WyrmKills);
     public record MiningDigRequest(List<MiningRules.Break>? Breaks, List<int>? Ladders, List<int>? Torches, int Kills, List<int>? Mimics, int Drank,
         Dictionary<string, long>? Feats = null, List<string>? Unlocked = null, int Salamanders = 0, double? Hp = null, int? Pos = null,
         List<MiningRules.Blast>? Bombs = null, int DrankGreater = 0, bool Wyrm = false);
     public record MiningFeatsRequest(Dictionary<string, long>? Feats, List<string>? Unlocked);
-    public record MiningDigResult(Dictionary<string, long> Satchel, Dictionary<string, long> Drops, int DeepestDepth, MiningTripState? Trip, int Cores = 0, List<MiningRules.LootFind>? Loot = null, int Diamonds = 0, Dictionary<string, long>? Pile = null, long WyrmCoins = 0, bool Bag = false, List<MiningQuest>? Quests = null);
+    public record MiningDigResult(Dictionary<string, long> Satchel, Dictionary<string, long> Drops, int DeepestDepth, MiningTripState? Trip, int Cores = 0, List<MiningRules.LootFind>? Loot = null, int Diamonds = 0, Dictionary<string, long>? Pile = null, long WyrmCoins = 0, bool Bag = false, List<MiningQuest>? Quests = null,
+        Dictionary<string, long>? Feats = null, int? WyrmKills = null);
     public record MiningTier(int Tier, string Name, Dictionary<string, long>? Cost, MiningRules.Stats Stats);
     public record MiningSlotInfo(string Key, string Noun, string Stat, List<MiningTier> Tiers);
     public record MiningConfig(
@@ -100,8 +101,11 @@ namespace dndhelper.Services
             await SaveAsync(p);
             if (outcome.Descended) _logger.Information("Mining: {Username} broke through to depth {Depth}", p.Username, p.Trip!.Depth);
             if (outcome.WyrmCoins > 0) _logger.Information("Mining: {Username} slew the Ashen Wyrm at depth {Depth}", p.Username, p.Trip!.Depth);
+            var wyrmSlain = outcome.WyrmCoins > 0;
             return new MiningDigResult(p.Trip!.Satchel, outcome.Drops, p.DeepestDepth,
-                outcome.Resync || outcome.Descended ? ToTrip(p) : null, outcome.Cores, outcome.Loot, outcome.Diamonds, p.Trip.Pile, outcome.WyrmCoins, outcome.Bag, p.Quests);
+                outcome.Resync || outcome.Descended ? ToTrip(p) : null, outcome.Cores, outcome.Loot, outcome.Diamonds,
+                p.Trip.Pile, outcome.WyrmCoins, outcome.Bag, p.Quests,
+                wyrmSlain || request.Feats is { Count: > 0 } ? p.Feats : null, wyrmSlain ? p.WyrmKills : null);
         }
 
         public Task<(MiningState State, MiningScore Score)> BankAsync(string userId, string username, bool fainted) =>
@@ -263,7 +267,7 @@ namespace dndhelper.Services
                 MiningRules.StatsFor(p.Gear), p.Renown, p.Swings, p.Crits, p.NodesBroken, p.Kills, ToTrip(p), p.Feats, p.Achievements,
                 p.Coins, p.HouseLevel, p.TorchStock, MiningRules.Belt(p), MiningRules.Prices(p), MiningRules.BestGear(p), p.Fireball,
                 p.Revives, p.Recalls, MiningRules.BlessingsLeft(p, DateTime.UtcNow), p.Bombs, MiningRules.BombCap(p), p.GreaterPotions,
-                p.Quests, p.QuestsDone);
+                p.Quests, p.QuestsDone, p.WyrmKills);
 
         private static MiningScore ToScore(MiningProfile p) => new(p.Username, p.Renown, MiningRules.BestGear(p), p.DeepestDepth, p.NodesBroken, p.ForgeLevel, p.HouseLevel, p.Coins, p.Mined.GetValueOrDefault(MiningRules.Diamond), p.Achievements.Count);
     }
