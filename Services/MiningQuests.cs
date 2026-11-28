@@ -12,16 +12,16 @@ namespace dndhelper.Services
         public const string Alloy = "alloy";
         public const string Kill = "kill";
 
-        private const int BoardVersion = 4;
+        private const int BoardVersion = 5;
         private const double HardDiamondChance = 0.25;
         private const double HardCoreChance = 0.25;
 
         private sealed record Rank(string Key, int Ores, int KillLo, int KillHi, double Share, double Pay,
             int Bounty, int Prize, int Minutes, int Cooldown);
 
-        private static readonly Rank Easy = new("easy", 1, 5, 7, 0.22, 1.10, 8, 2, 12, 30);
-        private static readonly Rank Medium = new("medium", 2, 9, 13, 0.34, 1.15, 16, 3, 25, 30);
-        private static readonly Rank Hard = new("hard", 3, 24, 30, 0.48, 1.20, 32, 5, 45, 120);
+        private static readonly Rank Easy = new("easy", 1, 6, 9, 0.25, 1.10, 8, 2, 12, 30);
+        private static readonly Rank Medium = new("medium", 2, 13, 18, 0.40, 1.15, 16, 3, 25, 30);
+        private static readonly Rank Hard = new("hard", 3, 29, 36, 0.55, 1.20, 32, 5, 45, 120);
         private static readonly Rank[] Board = { Easy, Easy, Easy, Medium, Medium, Hard };
 
         private static readonly Dictionary<string, (string Title, string Line)[]> Pitches = new()
