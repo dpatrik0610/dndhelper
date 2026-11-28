@@ -22,6 +22,7 @@ namespace dndhelper.Models
         public string? Pet { get; set; }
         public List<int> Pages { get; set; } = new();
         public bool Firebolt { get; set; }
+        public bool Fireball { get; set; }
         public int Potions { get; set; }
         public long Coins { get; set; }
         public int HouseLevel { get; set; } = 1;

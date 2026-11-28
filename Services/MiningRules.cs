@@ -55,6 +55,8 @@ namespace dndhelper.Services
         public const long TorchPrice = 10;
         public const long PotionPrice = 150;
         public const long FireboltPrice = 2000;
+        public const long FireballPrice = 500_000;
+        public const string Fireball = "fireball";
         public const int MossMarkup = 2;
         public const long MossFireboltPrice = FireboltPrice * 3 / 4;
         public const double MossBuys = 0.9;
@@ -446,6 +448,7 @@ namespace dndhelper.Services
             var trip = p.Trip;
             var wares = new Dictionary<string, long> { ["potion"] = PotionPrice * MossMarkup, ["torch"] = TorchPrice * MossMarkup };
             if (!p.Firebolt) wares["firebolt"] = MossFireboltPrice;
+            if (p.Firebolt && !p.Fireball && trip.Depth == SalamanderDepth) wares[Fireball] = FireballPrice;
             if (!trip.Boons.Contains(Chart)) wares[Chart] = MossPrice(trip.Depth, 1);
             if (!trip.Boons.Contains(LampOil)) wares[LampOil] = MossPrice(trip.Depth, 0.6);
             if (trip.Depth >= MossCoreFrom && !trip.Boons.Contains(MagmaCore)) wares[MagmaCore] = MossCorePrice;
@@ -494,6 +497,7 @@ namespace dndhelper.Services
                 "torch" => MaxTorchStock - p.TorchStock,
                 "potion" => Belt(p) - p.Potions,
                 _ when boon => p.Trip?.Boons.Contains(item) == false ? 1 : 0,
+                Fireball => p.Firebolt && !p.Fireball ? 1 : 0,
                 _ => p.Firebolt ? 0 : 1,
             };
             if (count < 1 || count > room)
@@ -502,6 +506,7 @@ namespace dndhelper.Services
                     "torch" => "Your torch bundle can't hold that many.",
                     "potion" => "Your belt can't hold that many potions.",
                     _ when boon => "Moss only had the one.",
+                    Fireball => p.Fireball ? "You already know Fireball." : "Learn Firebolt first.",
                     _ => "You already know Firebolt.",
                 });
             PayCoins(p, price * count);
@@ -512,6 +517,7 @@ namespace dndhelper.Services
                 p.Trip!.Boons.Add(item);
                 if (item == MagmaCore) p.Ores[MagmaCore] = p.Ores.GetValueOrDefault(MagmaCore) + 1;
             }
+            else if (item == Fireball) p.Fireball = true;
             else p.Firebolt = true;
         }
 
