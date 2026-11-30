@@ -82,7 +82,7 @@ namespace dndhelper.Services
         public const long ChapelBombPrice = 1500;
         public const string BombPouch = "bombPouch";
         public const int BombPouchCap = 100;
-        public static readonly Dictionary<string, long> BombPouchOreCost = new() { ["byeshk"] = 100, ["darksteel"] = 100 };
+        public static readonly Dictionary<string, long> BombPouchOreCost = new() { ["byeshk"] = 100, ["hizagkuur"] = 100 };
         public const int BombRadius = 7;
         public const int BombBigBagTier = 7;
         public static int BombCap(MiningProfile p) => p.BombPouch ? BombPouchCap : TierOf(p.Gear, "satchel") >= BombBigBagTier ? 5 : 3;
