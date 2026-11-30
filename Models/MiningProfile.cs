@@ -32,6 +32,8 @@ namespace dndhelper.Models
         public int WyrmKills { get; set; }
         public Dictionary<string, DateTime> Blessings { get; set; } = new();
         public long Coins { get; set; }
+        public int ChristmasClaimYear { get; set; }
+        public List<int> ChristmasClaimedDays { get; set; } = new();
         public int HouseLevel { get; set; } = 1;
         public int TorchStock { get; set; } = 12;
         public int HolyTorchStock { get; set; }

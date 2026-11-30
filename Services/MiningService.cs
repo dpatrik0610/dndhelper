@@ -18,7 +18,7 @@ namespace dndhelper.Services
         Dictionary<string, long> Feats, List<string> Achievements,
         long Coins, int HouseLevel, int TorchStock, int Belt, Dictionary<string, long> Prices, Dictionary<string, int> Forged, bool Fireball,
         int Revives, int Recalls, Dictionary<string, long> Blessings, int Bombs, int BombCap, int GreaterPotions,
-        List<MiningQuest> Quests, int QuestsDone, int WyrmKills, int HolyTorchStock, bool BombPouch);
+        List<MiningQuest> Quests, int QuestsDone, int WyrmKills, int HolyTorchStock, bool BombPouch, MiningChristmasCalendar Christmas);
     public record MiningDigRequest(List<MiningRules.Break>? Breaks, List<int>? Ladders, List<int>? Torches, int Kills, List<int>? Mimics, int Drank,
         Dictionary<string, long>? Feats = null, List<string>? Unlocked = null, int Salamanders = 0, double? Hp = null, int? Pos = null,
         List<MiningRules.Blast>? Bombs = null, int DrankGreater = 0, bool Wyrm = false, List<int>? HolyTorches = null);
@@ -133,6 +133,9 @@ namespace dndhelper.Services
 
         public Task<MiningState> AbandonQuestAsync(string userId, string username, string id) =>
             UpdateAsync(userId, username, p => MiningQuests.Abandon(p, id, DateTime.UtcNow, Random.Shared));
+
+        public Task<(MiningState State, MiningScore Score)> ClaimChristmasAsync(string userId, string username, int day) =>
+            UpdateScoredAsync(userId, username, p => MiningChristmas.Claim(p, day, DateTimeOffset.UtcNow));
 
         public async Task<(MiningState State, MiningScore Score)> TurnInQuestAsync(string userId, string username, string id)
         {
@@ -270,7 +273,7 @@ namespace dndhelper.Services
                 MiningRules.StatsFor(p.Gear), p.Renown, p.Swings, p.Crits, p.NodesBroken, p.Kills, ToTrip(p), p.Feats, p.Achievements,
                 p.Coins, p.HouseLevel, p.TorchStock, MiningRules.Belt(p), MiningRules.Prices(p), MiningRules.BestGear(p), p.Fireball,
                 p.Revives, p.Recalls, MiningRules.BlessingsLeft(p, DateTime.UtcNow), p.Bombs, MiningRules.BombCap(p), p.GreaterPotions,
-                p.Quests, p.QuestsDone, p.WyrmKills, p.HolyTorchStock, p.BombPouch);
+                p.Quests, p.QuestsDone, p.WyrmKills, p.HolyTorchStock, p.BombPouch, MiningChristmas.Calendar(p, DateTimeOffset.UtcNow));
 
         private static MiningScore ToScore(MiningProfile p) => new(p.Username, p.Renown, MiningRules.BestGear(p), p.DeepestDepth, p.NodesBroken, p.ForgeLevel, p.HouseLevel, p.Coins, p.Mined.GetValueOrDefault(MiningRules.Diamond), p.Achievements.Count);
     }

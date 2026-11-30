@@ -112,6 +112,9 @@ namespace dndhelper.Controllers
         [HttpPost("me/quests/{id}/turnin")]
         public Task<ActionResult<MiningState>> TurnInQuest(string id) => Scored(_mining.TurnInQuestAsync(UserId, Username, id));
 
+        [HttpPost("me/christmas/{day:int}")]
+        public Task<ActionResult<MiningState>> ClaimChristmas(int day) => Scored(_mining.ClaimChristmasAsync(UserId, Username, day));
+
         [HttpGet("scoreboard")]
         public async Task<ActionResult<List<MiningScore>>> Scoreboard() => Ok(await _mining.ScoreboardAsync());
 
