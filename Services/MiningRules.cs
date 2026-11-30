@@ -47,6 +47,12 @@ namespace dndhelper.Services
         public const char IronChest = '+';
         public const char GildedChest = '^';
         public const char Geode = '%';
+        private const char GeodeShell = ':';
+        private static readonly (int X, int Y)[] GeodeShape = (
+            from y in Enumerable.Range(-2, 5)
+            from x in Enumerable.Range(-2, 5)
+            where x * x + y * y <= 5
+            select (x, y)).ToArray();
         public const char Mimic = '&';
         public const char DiamondCell = '@';
         public const string Diamond = "diamond";
@@ -385,11 +391,26 @@ namespace dndhelper.Services
 
         public const int OutclassTiers = 3;
 
+        private static bool IsGeode(char cell) => cell is Geode or GeodeShell;
+
+        private static int GeodeCenter(char[] map, int i, int w)
+        {
+            if (map[i] != GeodeShell) return i;
+            foreach (var (dx, dy) in GeodeShape)
+            {
+                var x = i % w + dx;
+                var j = i + dy * w + dx;
+                if (x >= 0 && x < w && j >= 0 && j < map.Length && map[j] == Geode) return j;
+            }
+            return i;
+        }
+
         public static int MinSwings(char cell, int pickTier, int depth) => (cell switch
         {
             Stone => 2,
             Chest or IronChest or Ledger => 4,
-            GildedChest or Geode or Seal or DiamondCell => 5,
+            GildedChest or Seal or DiamondCell => 5,
+            Geode or GeodeShell => 9,
             _ => 3,
         }) - (pickTier - (depth - 1) >= OutclassTiers ? 1 : 0);
 
@@ -408,7 +429,7 @@ namespace dndhelper.Services
             Chest => Depths[depth - 1].StoneHp * 3,
             IronChest => Depths[depth - 1].StoneHp * 4,
             GildedChest => Depths[depth - 1].StoneHp * 6,
-            Geode => Depths[depth - 1].StoneHp * 5,
+            Geode or GeodeShell => Depths[depth - 1].StoneHp * 12,
             DiamondCell => Depths[depth - 1].StoneHp * 8,
             _ => OreIndex(cell) is var i and >= 0 ? Ores[i].Hardness : 0,
         };
@@ -481,8 +502,9 @@ namespace dndhelper.Services
 
             for (int geodes = (rng.NextDouble() < 0.55 ? 1 : 0) + (rng.NextDouble() < 0.15 ? 1 : 0), tries = 0; geodes > 0 && tries < 500; tries++)
             {
-                var k = rng.Next(8, H - 3) * W + rng.Next(10, W - 2);
-                if (m[k] != Stone) continue;
+                var k = rng.Next(8, H - 3) * W + rng.Next(10, W - 3);
+                if (!GeodeShape.All(o => m[k + o.Y * W + o.X] == Stone)) continue;
+                foreach (var (dx, dy) in GeodeShape) m[k + dy * W + dx] = GeodeShell;
                 m[k] = Geode;
                 geodes--;
             }
@@ -559,8 +581,16 @@ namespace dndhelper.Services
         {
             int W = trip.W, H = trip.Map.Length / trip.W;
             var m = trip.Map.ToCharArray();
-            var x0 = rng.Next(10, W - LairW - 2);
-            var y0 = rng.Next(10, H - LairH - 4);
+            int x0, y0;
+            for (var tries = 0; ; tries++)
+            {
+                if (tries == 20) return;
+                x0 = rng.Next(10, W - LairW - 2);
+                y0 = rng.Next(10, H - LairH - 4);
+                if (Enumerable.Range(y0, LairH).All(y =>
+                    Array.IndexOf(m, Geode, y * W + x0, LairW) < 0 &&
+                    Array.IndexOf(m, GeodeShell, y * W + x0, LairW) < 0)) break;
+            }
             for (var y = y0; y < y0 + LairH; y++)
                 for (var x = x0; x < x0 + LairW; x++)
                 {
@@ -868,8 +898,22 @@ namespace dndhelper.Services
                     p.HolyTorchStock = PlaceTorches(holyTorches, trip.HolyTorches, trip.Torches, p.HolyTorchStock);
             }
 
-            void Smash(int i, char cell)
+            void Smash(int i)
             {
+                i = GeodeCenter(m, i, trip.W);
+                var cell = m[i];
+                m[i] = Open;
+                if (IsGeode(cell))
+                {
+                    if (cell == Geode)
+                        foreach (var (dx, dy) in GeodeShape)
+                        {
+                            var x = i % trip.W + dx;
+                            var j = i + dy * trip.W + dx;
+                            if (x >= 0 && x < trip.W && j >= 0 && j < m.Length && m[j] == GeodeShell) m[j] = Open;
+                        }
+                    Loot(p, drops, finds, i, trip.Depth, st.Luck + 0.5, 7, depth.KillLoot * 2, rng);
+                }
                 if (cell == Ledger && !p.Pages.Contains(trip.Depth)) p.Pages.Add(trip.Depth);
                 if (cell == DiamondCell)
                 {
@@ -880,7 +924,6 @@ namespace dndhelper.Services
                 if (cell == Chest) Loot(p, drops, finds, i, trip.Depth, st.Luck + 0.25, 3, depth.KillLoot * 2, rng);
                 if (cell == IronChest) Loot(p, drops, finds, i, trip.Depth, st.Luck + 0.4, 4, depth.KillLoot * 3, rng);
                 if (cell == GildedChest) Loot(p, drops, finds, i, trip.Depth, st.Luck + 0.7, 5, depth.KillLoot * 4, rng);
-                if (cell == Geode) Loot(p, drops, finds, i, trip.Depth, st.Luck + 0.5, 6, depth.KillLoot * 2, rng);
                 var ore = OreIndex(cell);
                 if (ore < 0) return;
                 p.NodesBroken++;
@@ -906,8 +949,7 @@ namespace dndhelper.Services
                             var i = y * trip.W + x;
                             var cell = m[i];
                             if (cell is Open or Bedrock or Seal or Mimic) continue;
-                            m[i] = Open;
-                            Smash(i, cell);
+                            Smash(i);
                         }
                 }
                 return true;
@@ -922,9 +964,10 @@ namespace dndhelper.Services
                 }
                 if (k == breaks.Count) break;
                 var b = breaks[k];
-                var ok = b.I >= 0 && b.I < m.Length && b.S >= 1 && b.C >= 0 && b.C <= b.S && (b.C == 0 || st.CritZone > 0) && b.S / area <= p.Tokens;
+                var ok = b.I >= 0 && b.I < m.Length && b.S >= 1 && b.C >= 0 && b.C <= b.S && (b.C == 0 || st.CritZone > 0);
                 var cell = ok ? m[b.I] : Bedrock;
-                ok = ok && cell != Bedrock && cell != Open && cell != Mimic && BordersOpen(m, b.I, trip.W)
+                var cost = b.S / (IsGeode(cell) ? 1 : area);
+                ok = ok && cost <= p.Tokens && cell != Bedrock && cell != Open && cell != Mimic && BordersOpen(m, b.I, trip.W)
                     && Dealt(st, TierOf(p.Gear, "pickaxe"), cell, trip.Depth, b.S, b.C) >= HpOf(cell, trip.Depth)
                     && (cell != Seal || TierOf(p.Gear, "pickaxe") >= trip.Depth);
                 if (!ok)
@@ -932,10 +975,9 @@ namespace dndhelper.Services
                     resync = true;
                     break;
                 }
-                p.Tokens -= b.S / area;
+                p.Tokens -= cost;
                 p.Swings += b.S;
                 p.Crits += b.C;
-                m[b.I] = Open;
 
                 if (cell == Seal)
                 {
@@ -944,7 +986,7 @@ namespace dndhelper.Services
                     StartTrip(p, trip.Depth + 1, rng, trip.Satchel);
                     return new DigOutcome(drops, minedOre, false, true, Loot: finds, Diamonds: diamonds);
                 }
-                Smash(b.I, cell);
+                Smash(b.I);
             }
             foreach (var i in mimics.Distinct())
             {
