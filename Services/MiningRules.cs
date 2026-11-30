@@ -221,16 +221,23 @@ namespace dndhelper.Services
 
         public static Alloy AlloyFor(int tier) => Alloys.First(a => a.Tier == tier);
 
+        private const string DancingSwordPetKey = "beetle"; // Preserve existing ownership and follower selections.
+
         public static readonly Pet[] Pets = new (string Key, string Name)[]
         {
             ("bat", "Cave Bat"), ("moth", "Lantern Moth"), ("toad", "Rock Toad"), ("ferret", "Pocket Ferret"),
-            ("beetle", "Ore Beetle"), ("owlbear", "Owlbear Cub"), ("blinkdog", "Blink Dog Pup"), ("mimic", "Pocket Mimic"),
+            (DancingSwordPetKey, "Dancing Sword"), ("owlbear", "Owlbear Cub"), ("blinkdog", "Blink Dog Pup"), ("mimic", "Pocket Mimic"),
             ("wisp", "Crystal Wisp"), ("dragon", "Baby Dragon"),
-        }.Select((p, i) => new Pet(p.Key, p.Name, i + 1, false, new Dictionary<string, long>
+        }.Select((p, i) =>
         {
-            [Ores[2 * i + 1].Key] = Nice(Scale(i + 1) * 2),
-            [Ores[2 * i].Key] = Nice(Scale(i + 1) * 3),
-        })).Append(new Pet("fox", "Starfell Fox", 11, true, new Dictionary<string, long>
+            var cost = new Dictionary<string, long>
+            {
+                [Ores[2 * i + 1].Key] = Nice(Scale(i + 1) * 2),
+                [Ores[2 * i].Key] = Nice(Scale(i + 1) * 3),
+            };
+            if (p.Key == DancingSwordPetKey) cost["platinum"] = 1_000;
+            return new Pet(p.Key, p.Name, i + 1, false, cost);
+        }).Append(new Pet("fox", "Starfell Fox", 11, true, new Dictionary<string, long>
         {
             ["starmetal"] = Nice(Scale(10) * 8),
             ["khyberDragonshard"] = Nice(Scale(10) * 12),
