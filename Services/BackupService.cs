@@ -1,5 +1,6 @@
 using dndhelper.Database;
 using dndhelper.Services.Interfaces;
+using dndhelper.Repositories;
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -31,8 +32,7 @@ namespace dndhelper.Services
 
         public async Task<BackupResult> ExportCollectionAsync(string collectionName, CancellationToken cancellationToken = default)
         {
-            if (string.IsNullOrWhiteSpace(collectionName))
-                throw new ArgumentNullException(nameof(collectionName));
+            ValidateCollection(collectionName);
 
             var archiveStream = CreateTempStream();
             try
@@ -51,6 +51,17 @@ namespace dndhelper.Services
             var fileName = $"{collectionName}-dump-{DateTime.UtcNow:yyyyMMddHHmmss}.gz";
             return new BackupResult(archiveStream, fileName, "application/gzip");
         }
+
+        private static void ValidateCollection(string collectionName)
+        {
+            if (string.IsNullOrWhiteSpace(collectionName))
+                throw new ArgumentNullException(nameof(collectionName));
+            if (IsSessionCollection(collectionName))
+                throw new ArgumentException("Refresh sessions are excluded from backups.", nameof(collectionName));
+        }
+
+        private static bool IsSessionCollection(string collectionName) =>
+            string.Equals(collectionName, RefreshSessionRepository.CollectionName, StringComparison.OrdinalIgnoreCase);
 
         private static FileStream CreateTempStream() =>
             new(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 81920,
@@ -110,6 +121,7 @@ namespace dndhelper.Services
         public async Task<BackupResult> ExportAllCollectionsAsync(CancellationToken cancellationToken = default)
         {
             var collections = await _dbContext.ListCollectionsAsync(cancellationToken);
+            collections.RemoveAll(IsSessionCollection);
             if (collections.Count == 0)
                 throw new InvalidOperationException("No collections found to back up.");
 
@@ -140,8 +152,7 @@ namespace dndhelper.Services
 
         public async Task RestoreCollectionAsync(string collectionName, Stream archiveStream, CancellationToken cancellationToken = default)
         {
-            if (string.IsNullOrWhiteSpace(collectionName))
-                throw new ArgumentNullException(nameof(collectionName));
+            ValidateCollection(collectionName);
 
             if (archiveStream == null || !archiveStream.CanRead)
                 throw new ArgumentException("Archive stream is not readable.", nameof(archiveStream));
@@ -162,6 +173,8 @@ namespace dndhelper.Services
             var namespaces = await ExtractNamespacesAsync(workingStream, cancellationToken);
             if (namespaces.Count == 0)
                 throw new InvalidOperationException("Archive does not contain any collections.");
+            if (namespaces.Exists(IsSessionCollection))
+                throw new ArgumentException("Refresh sessions cannot be restored.");
 
             var matchesRequested = namespaces.Exists(ns => ns.Equals(collectionName, StringComparison.OrdinalIgnoreCase));
             if (!matchesRequested)

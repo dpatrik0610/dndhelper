@@ -1,5 +1,6 @@
 using dndhelper.Database;
 using dndhelper.Database.Migrations;
+using dndhelper.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Serilog;
@@ -63,6 +64,7 @@ namespace dndhelper.Controllers
             try
             {
                 var names = await _context.ListCollectionsAsync(cancellationToken);
+                names.Remove(RefreshSessionRepository.CollectionName);
                 return Ok(names);
             }
             catch (Exception ex) when (ex is not UnauthorizedAccessException)

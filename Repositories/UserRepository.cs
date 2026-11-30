@@ -29,6 +29,15 @@ namespace dndhelper.Repositories
 
         private static bool _indexesCreated;
 
+        public async Task<User?> GetActiveForAuthenticationAsync(string id)
+        {
+            var filter = Builders<User>.Filter;
+            return await _collection.Find(filter.Eq(u => u.Id, id)
+                & filter.Ne(u => u.IsDeleted, true)
+                & (filter.Eq(u => u.IsActive, UserStatus.Active) | filter.Exists(u => u.IsActive, false)))
+                .FirstOrDefaultAsync();
+        }
+
         public async Task<User> GetByUsernameAsync(string username)
         {
             try

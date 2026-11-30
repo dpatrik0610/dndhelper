@@ -4,7 +4,9 @@ namespace dndhelper.Authentication.Interfaces
 {
     public interface IAuthService
     {
-        Task<string> AuthenticateAsync(string username, string password);
+        Task<AuthSession> AuthenticateAsync(string username, string password, bool createRefreshSession);
+        Task<AuthSession?> RefreshAsync(string refreshToken, string sessionId);
+        Task RevokeAsync(string refreshToken, string sessionId);
         Task RegisterAsync(string username, string password);
         string GetUserIdFromToken();
         Task<User> GetUserFromTokenAsync();

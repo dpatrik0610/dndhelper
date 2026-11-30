@@ -87,6 +87,7 @@ namespace dndhelper.Core
             services.AddHttpContextAccessor();
             services.AddScoped<IUserRepository, UserRepository>();
             services.AddScoped<IAuthService, AuthService>();
+            services.AddSingleton<RefreshSessionRepository>();
             services.AddSingleton<LoginThrottle>();
             services.AddAuthRateLimits();
             services.AddAuthentication(options =>

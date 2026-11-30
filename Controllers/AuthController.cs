@@ -1,8 +1,11 @@
 using dndhelper.Authentication;
 using dndhelper.Authentication.Interfaces;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Hosting;
+using System;
 using System.Security.Claims;
 using System.Threading.Tasks;
 
@@ -10,13 +13,20 @@ namespace dndhelper.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public class AuthController : ControllerBase
     {
+        private const string CookieName = "reforged-refresh";
+        private const string SessionHeader = "X-Refresh-Session";
+        private const string SessionIdHeader = "X-Session-Id";
+        private const string CookiePath = "/api/auth/session";
         private readonly IAuthService _authService;
+        private readonly bool _secureCookies;
 
-        public AuthController(IAuthService authService)
+        public AuthController(IAuthService authService, IHostEnvironment environment)
         {
             _authService = authService;
+            _secureCookies = !environment.IsDevelopment();
         }
 
         [HttpPost("register")]
@@ -25,17 +35,66 @@ namespace dndhelper.Controllers
         {
             await _authService.RegisterAsync(request.Username, request.Password);
 
-            var token = await _authService.AuthenticateAsync(request.Username, request.Password);
-            return Ok(new { Token = token });
+            return await SignIn(request.Username, request.Password);
         }
 
         [HttpPost("login")]
         [EnableRateLimiting(AuthRateLimits.Login)]
-        public async Task<IActionResult> Login([FromBody] LoginRequest request)
+        public Task<IActionResult> Login([FromBody] LoginRequest request) =>
+            SignIn(request.Username, request.Password);
+
+        private async Task<IActionResult> SignIn(string username, string password)
         {
-            var token = await _authService.AuthenticateAsync(request.Username, request.Password);
-            return Ok(new { Token = token });
+            var session = await _authService.AuthenticateAsync(username, password, UsesSession);
+            return SetSession(session);
         }
+
+        [HttpPost("refresh")]
+        [EnableRateLimiting(AuthRateLimits.Refresh)]
+        public async Task<IActionResult> Refresh()
+        {
+            if (!UsesSession || !Request.Cookies.TryGetValue(CookieName, out var refreshToken))
+                return Unauthorized();
+
+            var session = await _authService.RefreshAsync(refreshToken, Request.Headers[SessionIdHeader].ToString());
+            return session == null ? Unauthorized() : SetSession(session);
+        }
+
+        [HttpPost("logout")]
+        [EnableRateLimiting(AuthRateLimits.Refresh)]
+        public async Task<IActionResult> Logout()
+        {
+            if (!UsesSession)
+                return BadRequest();
+
+            var sessionId = Request.Headers[SessionIdHeader].ToString();
+            if (Request.Cookies.TryGetValue(CookieName, out var refreshToken)
+                && sessionId.Length == 32 && refreshToken.StartsWith(sessionId + ".", StringComparison.Ordinal))
+            {
+                await _authService.RevokeAsync(refreshToken, sessionId);
+                Response.Cookies.Delete(CookieName, SessionCookie());
+            }
+
+            return NoContent();
+        }
+
+        private bool UsesSession => Request.Headers[SessionHeader] == "1";
+
+        private IActionResult SetSession(AuthSession session)
+        {
+            if (session.RefreshToken != null)
+                Response.Cookies.Append(CookieName, session.RefreshToken, SessionCookie(session.RefreshExpiresAt));
+            return Ok(new { session.Token });
+        }
+
+        private CookieOptions SessionCookie(DateTime? expires = null) => new()
+        {
+            HttpOnly = true,
+            Secure = _secureCookies,
+            SameSite = SameSiteMode.Strict,
+            Path = CookiePath,
+            Expires = expires,
+        };
 
         [HttpGet("me")]
         [Authorize]

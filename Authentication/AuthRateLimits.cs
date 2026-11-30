@@ -15,6 +15,7 @@ namespace dndhelper.Authentication
     {
         public const string Login = "auth-login";
         public const string Register = "auth-register";
+        public const string Refresh = "auth-refresh";
 
         public static IServiceCollection AddAuthRateLimits(this IServiceCollection services) =>
             services.AddRateLimiter(options =>
@@ -43,6 +44,14 @@ namespace dndhelper.Authentication
                     {
                         PermitLimit = 10,
                         Window = TimeSpan.FromHours(1),
+                        QueueLimit = 0,
+                    }));
+
+                options.AddPolicy(Refresh, http => RateLimitPartition.GetFixedWindowLimiter(ClientIp(http),
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 120,
+                        Window = TimeSpan.FromMinutes(1),
                         QueueLimit = 0,
                     }));
             });

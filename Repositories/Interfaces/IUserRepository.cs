@@ -8,6 +8,7 @@ namespace dndhelper.Repositories.Interfaces
     public interface IUserRepository : IRepository<User>
     {
         Task<User> GetByUsernameAsync(string username);
+        Task<User?> GetActiveForAuthenticationAsync(string id);
         Task<bool> CheckUserExists(string username);
         Task UpdateCharacterIds(User user, List<string> characterIds);
         /// <summary>Atomically adds a character to the user's list (no-op if already there).</summary>

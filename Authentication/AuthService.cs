@@ -1,5 +1,7 @@
 ﻿using dndhelper.Authentication.Interfaces;
 using dndhelper.Services.Interfaces;
+using dndhelper.Repositories;
+using dndhelper.Repositories.Interfaces;
 using dndhelper.Utils;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -10,6 +12,7 @@ using System.Collections.Generic;
 using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -25,23 +28,28 @@ namespace dndhelper.Authentication
         private readonly IHttpContextAccessor _httpContextAccessor;
         private readonly LoginThrottle _throttle;
         private readonly ILogger _logger;
+        private readonly IUserRepository _users;
+        private readonly RefreshSessionRepository _sessions;
+
+        private static readonly TimeSpan RefreshLifetime = TimeSpan.FromDays(30);
+        private static readonly TimeSpan RotationRetryWindow = TimeSpan.FromSeconds(30);
 
         // Checked when the username doesn't exist, so a miss takes as long as a wrong password (no timing-based account discovery).
         private static readonly string DummyHash = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString());
 
-        public AuthService(IUserService userService, IConfiguration config, IHttpContextAccessor httpContextAccessor, LoginThrottle throttle, ILogger logger)
+        public AuthService(IUserService userService, IConfiguration config, IHttpContextAccessor httpContextAccessor,
+            LoginThrottle throttle, ILogger logger, IUserRepository users, RefreshSessionRepository sessions)
         {
             _throttle = throttle ?? throw new ArgumentNullException(nameof(throttle));
             _logger = logger ?? throw CustomExceptions.ThrowArgumentNullException(Log.Logger, nameof(logger));
             _config = config ?? throw CustomExceptions.ThrowArgumentNullException(_logger, nameof(config));
             _userService = userService ?? throw CustomExceptions.ThrowArgumentNullException(_logger, nameof(userService));
             _httpContextAccessor = httpContextAccessor ?? throw CustomExceptions.ThrowArgumentNullException(_logger, nameof(httpContextAccessor));
+            _users = users;
+            _sessions = sessions;
         }
 
-        /// <summary>
-        /// Authenticates a user and returns a JWT token.
-        /// </summary>
-        public async Task<string> AuthenticateAsync(string username, string password)
+        public async Task<AuthSession> AuthenticateAsync(string username, string password, bool createRefreshSession)
         {
             ValidateCredentials(username, password);
 
@@ -81,19 +89,87 @@ namespace dndhelper.Authentication
 
             _throttle.Succeeded(username);
 
-            if (user!.IsActive != UserStatus.Active)
+            if (user!.IsActive != UserStatus.Active || user.IsDeleted)
             {
                 _logger.Warning("User {Username} is inactive.", username);
                 CustomExceptions.ThrowUnauthorizedAccessException(_logger, nameof(user.IsActive));
             }
 
-            var token = GenerateJwtToken(user);
-            _logger.Information("Token generated for user: {Username}", username);
-
             await _userService.RefreshLastLogin(username);
+            if (!createRefreshSession)
+                return new AuthSession(GenerateJwtToken(user));
 
-            return token;
+            var id = Guid.NewGuid().ToString("N");
+            var secret = Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(32));
+            var expiresAt = DateTime.UtcNow + RefreshLifetime;
+            await _sessions.InsertAsync(new RefreshSession
+            {
+                Id = id,
+                UserId = user.Id,
+                PasswordVersion = Hash(user.PasswordHash),
+                TokenHash = Hash(secret),
+                ExpiresAt = expiresAt,
+            });
+            return new AuthSession(GenerateJwtToken(user, id), $"{id}.{secret}", expiresAt);
         }
+
+        public async Task<AuthSession?> RefreshAsync(string refreshToken, string sessionId)
+        {
+            if (!TryReadRefreshToken(refreshToken, sessionId, out var secret))
+                return null;
+
+            var now = DateTime.UtcNow;
+            var hash = Hash(secret);
+            var session = await _sessions.FindAsync(sessionId, now);
+            if (session == null || (session.TokenHash != hash && session.PreviousTokenHash != hash))
+                return null;
+
+            var user = await _users.GetActiveForAuthenticationAsync(session.UserId);
+            if (user == null || Hash(user.PasswordHash) != session.PasswordVersion)
+            {
+                await _sessions.RevokeAsync(sessionId, hash);
+                return null;
+            }
+
+            var nextSecret = Base64UrlEncoder.Encode(HMACSHA256.HashData(
+                SigningKey(), Encoding.UTF8.GetBytes($"refresh:{sessionId}:{secret}")));
+            var nextHash = Hash(nextSecret);
+            var expiresAt = now + RefreshLifetime;
+            if (session.TokenHash == hash && now - session.RotatedAt >= RotationRetryWindow)
+            {
+                if (await _sessions.RotateAsync(session, nextHash, now, expiresAt))
+                    return new AuthSession(GenerateJwtToken(user, sessionId), $"{sessionId}.{nextSecret}", expiresAt);
+
+                session = await _sessions.FindAsync(sessionId, now);
+            }
+
+            // Concurrent requests and lost responses can recover the same rotation briefly.
+            if (session == null || DateTime.UtcNow - session.RotatedAt >= RotationRetryWindow)
+                return null;
+            if (session.TokenHash == hash)
+                return new AuthSession(GenerateJwtToken(user, sessionId), refreshToken, session.ExpiresAt);
+            if (session.PreviousTokenHash == hash && session.TokenHash == nextHash)
+                return new AuthSession(GenerateJwtToken(user, sessionId), $"{sessionId}.{nextSecret}", session.ExpiresAt);
+            return null;
+        }
+
+        public Task RevokeAsync(string refreshToken, string sessionId) => TryReadRefreshToken(refreshToken, sessionId, out var secret)
+            ? _sessions.RevokeAsync(sessionId, Hash(secret))
+            : Task.CompletedTask;
+
+        private static bool TryReadRefreshToken(string token, string sessionId, out string secret)
+        {
+            secret = string.Empty;
+            if (token.Length != 76 || token[32] != '.' || !token.AsSpan(0, 32).SequenceEqual(sessionId))
+                return false;
+            secret = token[33..];
+            return true;
+        }
+
+        private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+        private byte[] SigningKey() => Encoding.UTF8.GetBytes(
+            _config["Jwt:Key"] ?? throw new InvalidOperationException("JWT key not configured."));
 
         /// <summary>
         /// Registers a new user.
@@ -219,9 +295,8 @@ namespace dndhelper.Authentication
             return user != null && BCrypt.Net.BCrypt.Verify(password, user.PasswordHash);
         }
 
-        private string GenerateJwtToken(User user)
+        private string GenerateJwtToken(User user, string? sessionId = null)
         {
-            var key = Encoding.UTF8.GetBytes(_config["Jwt:Key"] ?? throw new InvalidOperationException("JWT key not configured."));
             var claims = new List<Claim>
             {
                 new Claim(ClaimTypes.NameIdentifier, user.Id),
@@ -229,6 +304,8 @@ namespace dndhelper.Authentication
                 new Claim(ClaimTypes.Email, user.Email ?? string.Empty),
                 new Claim("IsActive", user.IsActive.ToString())
             };
+            if (sessionId != null)
+                claims.Add(new Claim(JwtRegisteredClaimNames.Sid, sessionId));
 
             if (user.Roles != null && user.Roles.Any())
             {
@@ -242,10 +319,10 @@ namespace dndhelper.Authentication
             var tokenDescriptor = new SecurityTokenDescriptor
             {
                 Subject = new ClaimsIdentity(claims),
-                Expires = DateTime.UtcNow.AddHours(24),
+                Expires = DateTime.UtcNow.AddMinutes(sessionId == null ? 1440 : 15),
                 Issuer = _config["Jwt:Issuer"],
                 Audience = _config["Jwt:Audience"],
-                SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
+                SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(SigningKey()), SecurityAlgorithms.HmacSha256Signature)
             };
 
             var tokenHandler = new JwtSecurityTokenHandler();
