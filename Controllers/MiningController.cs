@@ -74,7 +74,7 @@ namespace dndhelper.Controllers
         public Task<ActionResult<MiningState>> Buy(string item, int count) => Scored(_mining.BuyAsync(UserId, Username, item, count));
 
         [HttpPost("me/church/{item}")]
-        public Task<ActionResult<MiningState>> Church(string item) => Scored(_mining.ChurchAsync(UserId, Username, item));
+        public Task<ActionResult<MiningState>> Church(string item, [FromQuery] int count = 1) => Scored(_mining.ChurchAsync(UserId, Username, item, count));
 
         [HttpPost("me/revive")]
         public async Task<ActionResult<MiningState>> Revive() => Ok(await _mining.ReviveAsync(UserId, Username));

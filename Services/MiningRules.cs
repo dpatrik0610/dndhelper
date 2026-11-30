@@ -62,6 +62,9 @@ namespace dndhelper.Services
         public const int MaxPotions = 5;
         public const int MaxTorchStock = 99;
         public const long TorchPrice = 10;
+        public const string HolyTorch = "holyTorch";
+        public const int HolyTorchFrom = 6;
+        public const long HolyTorchPrice = 350;
         public const long PotionPrice = 150;
         public const long FireboltPrice = 2000;
         public const long FireballPrice = 500_000;
@@ -76,9 +79,13 @@ namespace dndhelper.Services
         public static bool HasHolding(MiningProfile p) => p.Forged.GetValueOrDefault("satchel") >= HoldingTier || p.Gear.GetValueOrDefault("satchel") >= HoldingTier;
         public const string Bomb = "bomb";
         public const long BombPrice = 2000;
+        public const long ChapelBombPrice = 1500;
+        public const string BombPouch = "bombPouch";
+        public const int BombPouchCap = 100;
+        public static readonly Dictionary<string, long> BombPouchOreCost = new() { ["byeshk"] = 100, ["darksteel"] = 100 };
         public const int BombRadius = 7;
         public const int BombBigBagTier = 7;
-        public static int BombCap(MiningProfile p) => TierOf(p.Gear, "satchel") >= BombBigBagTier ? 5 : 3;
+        public static int BombCap(MiningProfile p) => p.BombPouch ? BombPouchCap : TierOf(p.Gear, "satchel") >= BombBigBagTier ? 5 : 3;
         public const string Greater = "greater";
         public const long GreaterPotionPrice = 1_200;
         public const string Revive = "revive";
@@ -94,7 +101,11 @@ namespace dndhelper.Services
 
         private static Dictionary<string, long> BuildChurch()
         {
-            var wares = new Dictionary<string, long> { [Greater] = GreaterPotionPrice, [Revive] = RevivePrice, [Recall] = RecallPrice };
+            var wares = new Dictionary<string, long>
+            {
+                [Greater] = GreaterPotionPrice, [Revive] = RevivePrice, [Recall] = RecallPrice,
+                [HolyTorch] = HolyTorchPrice, [Bomb] = ChapelBombPrice, [BombPouch] = 5_000,
+            };
             foreach (var (kind, perMinute) in BlessingKinds)
                 foreach (var minutes in BlessingMinutes)
                     wares[$"{kind}-{minutes}"] = perMinute * (minutes == 1 ? 1 : minutes == 5 ? 4 : 7);
@@ -609,7 +620,7 @@ namespace dndhelper.Services
             var boon = item is Chart or LampOil or MagmaCore;
             var room = item switch
             {
-                "torch" => MaxTorchStock - p.TorchStock,
+                "torch" or HolyTorch => MaxTorchStock - p.TorchStock - p.HolyTorchStock,
                 "potion" or Greater => Belt(p) - p.Potions - p.GreaterPotions,
                 _ when boon => p.Trip?.Boons.Contains(item) == false ? 1 : 0,
                 Fireball => p.Firebolt && !p.Fireball ? 1 : 0,
@@ -619,7 +630,7 @@ namespace dndhelper.Services
             if (count < 1 || count > room)
                 throw new InvalidOperationException(item switch
                 {
-                    "torch" => "Your torch bundle can't hold that many.",
+                    "torch" or HolyTorch => "Your torch bundle can't hold that many.",
                     "potion" or Greater => "Your belt can't hold that many potions.",
                     _ when boon => "Moss only had the one.",
                     Fireball => p.Fireball ? "You already know Fireball." : "Learn Firebolt first.",
@@ -628,6 +639,7 @@ namespace dndhelper.Services
                 });
             PayCoins(p, price * count);
             if (item == "torch") p.TorchStock += count;
+            else if (item == HolyTorch) p.HolyTorchStock += count;
             else if (item == "potion") p.Potions += count;
             else if (item == Greater) p.GreaterPotions += count;
             else if (boon)
@@ -640,10 +652,25 @@ namespace dndhelper.Services
             else p.Firebolt = true;
         }
 
-        public static void Church(MiningProfile p, string item, DateTime now)
+        public static void Church(MiningProfile p, string item, DateTime now, int count = 1)
         {
             AtCamp(p);
             if (!ChurchWares.TryGetValue(item, out var price)) throw new ArgumentException("Sister Maren doesn't offer that.");
+            if (item == HolyTorch && p.DeepestDepth < HolyTorchFrom)
+                throw new InvalidOperationException($"Reach depth {HolyTorchFrom} before buying a holy torch.");
+            if (item is HolyTorch or Bomb)
+            {
+                Deliver(p, item, count, price);
+                return;
+            }
+            if (count != 1) throw new ArgumentException("Buy one at a time.");
+            if (item == BombPouch)
+            {
+                if (p.BombPouch) throw new InvalidOperationException("You already have a bomb pouch.");
+                Pay(p, BombPouchOreCost, price);
+                p.BombPouch = true;
+                return;
+            }
             if (item == Greater)
             {
                 Deliver(p, item, 1, price);
@@ -794,7 +821,7 @@ namespace dndhelper.Services
             return n;
         }
 
-        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, IReadOnlyList<int> mimics, int drank, DateTime now, Random rng, int salamanders = 0, IReadOnlyList<Blast>? blasts = null, int drankGreater = 0, bool wyrm = false)
+        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, IReadOnlyList<int> mimics, int drank, DateTime now, Random rng, int salamanders = 0, IReadOnlyList<Blast>? blasts = null, int drankGreater = 0, bool wyrm = false, IReadOnlyList<int>? holyTorches = null)
         {
             var trip = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");
             var st = StatsFor(p.Gear);
@@ -808,6 +835,29 @@ namespace dndhelper.Services
             var diamonds = 0;
             var resync = false;
             var area = 1.0 + (st.Wide ? 3 : 0) + (st.Vein ? 3 : 0) + (st.ChainCrit ? 1 : 0);
+
+            int PlaceTorches(IReadOnlyList<int> placements, List<int> placed, List<int> other, int stock)
+            {
+                foreach (var i in placements)
+                {
+                    if (placed.Contains(i)) continue;
+                    if (i < 0 || i >= m.Length || m[i] != Open || stock <= 0 || other.Contains(i))
+                    {
+                        resync = true;
+                        continue;
+                    }
+                    placed.Add(i);
+                    stock--;
+                }
+                return stock;
+            }
+
+            void SaveTorches()
+            {
+                p.TorchStock = PlaceTorches(torches, trip.Torches, trip.HolyTorches, p.TorchStock);
+                if (holyTorches != null)
+                    p.HolyTorchStock = PlaceTorches(holyTorches, trip.HolyTorches, trip.Torches, p.HolyTorchStock);
+            }
 
             void Smash(int i, char cell)
             {
@@ -880,6 +930,7 @@ namespace dndhelper.Services
 
                 if (cell == Seal)
                 {
+                    SaveTorches();
                     p.DeepestDepth = Math.Max(p.DeepestDepth, trip.Depth + 1);
                     StartTrip(p, trip.Depth + 1, rng, trip.Satchel);
                     return new DigOutcome(drops, minedOre, false, true, Loot: finds, Diamonds: diamonds);
@@ -899,12 +950,7 @@ namespace dndhelper.Services
 
             foreach (var i in ladders)
                 if (i >= 0 && i < m.Length && m[i] == Open && trip.Ladders.Count < MaxLadders && !trip.Ladders.Contains(i)) trip.Ladders.Add(i);
-            foreach (var i in torches)
-                if (i >= 0 && i < m.Length && m[i] == Open && p.TorchStock > 0 && !trip.Torches.Contains(i))
-                {
-                    trip.Torches.Add(i);
-                    p.TorchStock--;
-                }
+            SaveTorches();
 
             p.KillTokens = Math.Min(KillBurst, p.KillTokens + Math.Max(0, (now - p.KillTokensAt).TotalSeconds) / KillEverySeconds);
             p.KillTokensAt = now;

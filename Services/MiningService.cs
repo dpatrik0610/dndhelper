@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 
 namespace dndhelper.Services
 {
-    public record MiningTripState(int Depth, string Map, List<int> Ladders, List<int> Torches, Dictionary<string, long> Satchel, int? Trader, int? Motherlode, Dictionary<string, long>? Wares, List<string> Boons, Dictionary<string, long> Pile, double? Hp, int? Pos, int? Wyrm = null, int W = MiningRules.MapW);
+    public record MiningTripState(int Depth, string Map, List<int> Ladders, List<int> Torches, Dictionary<string, long> Satchel, int? Trader, int? Motherlode, Dictionary<string, long>? Wares, List<string> Boons, Dictionary<string, long> Pile, double? Hp, int? Pos, int? Wyrm = null, int W = MiningRules.MapW, List<int>? HolyTorches = null);
     public record MiningState(
         Dictionary<string, long> Ores, Dictionary<string, long> Mined, Dictionary<string, int> Gear, int ForgeLevel,
         List<string> Pets, string? Pet, List<int> Pages, bool Firebolt, int Potions, bool FoxRevealed, int DeepestDepth, MiningRules.Stats Stats,
@@ -18,20 +18,21 @@ namespace dndhelper.Services
         Dictionary<string, long> Feats, List<string> Achievements,
         long Coins, int HouseLevel, int TorchStock, int Belt, Dictionary<string, long> Prices, Dictionary<string, int> Forged, bool Fireball,
         int Revives, int Recalls, Dictionary<string, long> Blessings, int Bombs, int BombCap, int GreaterPotions,
-        List<MiningQuest> Quests, int QuestsDone, int WyrmKills);
+        List<MiningQuest> Quests, int QuestsDone, int WyrmKills, int HolyTorchStock, bool BombPouch);
     public record MiningDigRequest(List<MiningRules.Break>? Breaks, List<int>? Ladders, List<int>? Torches, int Kills, List<int>? Mimics, int Drank,
         Dictionary<string, long>? Feats = null, List<string>? Unlocked = null, int Salamanders = 0, double? Hp = null, int? Pos = null,
-        List<MiningRules.Blast>? Bombs = null, int DrankGreater = 0, bool Wyrm = false);
+        List<MiningRules.Blast>? Bombs = null, int DrankGreater = 0, bool Wyrm = false, List<int>? HolyTorches = null);
     public record MiningFeatsRequest(Dictionary<string, long>? Feats, List<string>? Unlocked);
     public record MiningDigResult(Dictionary<string, long> Satchel, Dictionary<string, long> Drops, int DeepestDepth, MiningTripState? Trip, int Cores = 0, List<MiningRules.LootFind>? Loot = null, int Diamonds = 0, Dictionary<string, long>? Pile = null, long WyrmCoins = 0, bool Bag = false, List<MiningQuest>? Quests = null,
-        Dictionary<string, long>? Feats = null, int? WyrmKills = null);
+        Dictionary<string, long>? Feats = null, int? WyrmKills = null, int? TorchStock = null, int? HolyTorchStock = null);
     public record MiningTier(int Tier, string Name, Dictionary<string, long>? Cost, MiningRules.Stats Stats);
     public record MiningSlotInfo(string Key, string Noun, string Stat, List<MiningTier> Tiers);
     public record MiningConfig(
         MiningRules.Ore[] Ores, List<MiningSlotInfo> Slots, MiningRules.Forge[] Forges, MiningRules.Pet[] Pets,
         MiningRules.Depth[] Depths, int MapW, int MapH, int LiftX, int LiftY, int FoxNeeds,
         MiningRules.House[] Houses, int MaxTorchStock, long TorchPrice, long PotionPrice, long FireboltPrice, double Overload, double MossBuys,
-        Dictionary<string, long> Church, int MaxRevives, int MaxRecalls, int MaxBlessingMinutes, MiningRules.Alloy[] Alloys);
+        Dictionary<string, long> Church, int MaxRevives, int MaxRecalls, int MaxBlessingMinutes, MiningRules.Alloy[] Alloys,
+        int HolyTorchFrom, Dictionary<string, long> BombPouchOreCost, int BombPouchCap);
     public record MiningScore(string Username, long Renown, Dictionary<string, int> Gear, int DeepestDepth, long NodesBroken, int ForgeLevel, int HouseLevel, long Coins, long Diamonds, int Achievements);
 
     public class MiningService
@@ -49,7 +50,8 @@ namespace dndhelper.Services
             MiningRules.Depths,
             MiningRules.MapW, MiningRules.MapH, MiningRules.LiftX, MiningRules.LiftY, MiningRules.FoxNeeds,
             MiningRules.Houses, MiningRules.MaxTorchStock, MiningRules.TorchPrice, MiningRules.PotionPrice, MiningRules.FireboltPrice, MiningRules.Overload, MiningRules.MossBuys,
-            MiningRules.ChurchWares, MiningRules.MaxRevives, MiningRules.MaxRecalls, MiningRules.MaxBlessingMinutes, MiningRules.Alloys);
+            MiningRules.ChurchWares, MiningRules.MaxRevives, MiningRules.MaxRecalls, MiningRules.MaxBlessingMinutes, MiningRules.Alloys,
+            MiningRules.HolyTorchFrom, MiningRules.BombPouchOreCost, MiningRules.BombPouchCap);
 
         private static bool _indexesCreated;
         private readonly IMongoCollection<MiningProfile> _profiles;
@@ -94,7 +96,7 @@ namespace dndhelper.Services
             var depthBefore = p.Trip?.Depth ?? 0;
             var killsBefore = p.Kills;
             var outcome = MiningRules.Dig(p, request.Breaks ?? new(), request.Ladders ?? new(), request.Torches ?? new(),
-                request.Kills, request.Mimics ?? new(), request.Drank, now, Random.Shared, request.Salamanders, request.Bombs, request.DrankGreater, request.Wyrm);
+                request.Kills, request.Mimics ?? new(), request.Drank, now, Random.Shared, request.Salamanders, request.Bombs, request.DrankGreater, request.Wyrm, request.HolyTorches);
             MiningQuests.Dug(p, depthBefore, outcome.MinedOre, p.Kills - killsBefore);
             if (outcome.Descended) MiningQuests.Tend(p, now, Random.Shared);
             else MiningRules.Vitals(p, request.Hp, request.Pos);
@@ -105,7 +107,8 @@ namespace dndhelper.Services
             return new MiningDigResult(p.Trip!.Satchel, outcome.Drops, p.DeepestDepth,
                 outcome.Resync || outcome.Descended ? ToTrip(p) : null, outcome.Cores, outcome.Loot, outcome.Diamonds,
                 p.Trip.Pile, outcome.WyrmCoins, outcome.Bag, p.Quests,
-                wyrmSlain || request.Feats is { Count: > 0 } ? p.Feats : null, wyrmSlain ? p.WyrmKills : null);
+                wyrmSlain || request.Feats is { Count: > 0 } ? p.Feats : null, wyrmSlain ? p.WyrmKills : null,
+                p.TorchStock, p.HolyTorchStock);
         }
 
         public Task<(MiningState State, MiningScore Score)> BankAsync(string userId, string username, bool fainted) =>
@@ -154,8 +157,8 @@ namespace dndhelper.Services
         public Task<(MiningState State, MiningScore Score)> BuyAsync(string userId, string username, string item, int count) =>
             UpdateScoredAsync(userId, username, p => MiningRules.Buy(p, item, count));
 
-        public Task<(MiningState State, MiningScore Score)> ChurchAsync(string userId, string username, string item) =>
-            UpdateScoredAsync(userId, username, p => MiningRules.Church(p, item, DateTime.UtcNow));
+        public Task<(MiningState State, MiningScore Score)> ChurchAsync(string userId, string username, string item, int count) =>
+            UpdateScoredAsync(userId, username, p => MiningRules.Church(p, item, DateTime.UtcNow, count));
 
         public Task<MiningState> ReviveAsync(string userId, string username) =>
             UpdateAsync(userId, username, MiningRules.UseRevive);
@@ -260,14 +263,14 @@ namespace dndhelper.Services
         }
 
         private static MiningTripState? ToTrip(MiningProfile p) =>
-            p.Trip is not { } t ? null : new MiningTripState(t.Depth, t.Map, t.Ladders, t.Torches, t.Satchel, t.Trader, t.Motherlode, MiningRules.Wares(p), t.Boons, t.Pile, t.Hp, t.Pos, t.Wyrm, t.W);
+            p.Trip is not { } t ? null : new MiningTripState(t.Depth, t.Map, t.Ladders, t.Torches, t.Satchel, t.Trader, t.Motherlode, MiningRules.Wares(p), t.Boons, t.Pile, t.Hp, t.Pos, t.Wyrm, t.W, t.HolyTorches);
 
         private static MiningState ToState(MiningProfile p) =>
             new(p.Ores, p.Mined, p.Gear, p.ForgeLevel, p.Pets, p.Pet, p.Pages, p.Firebolt, p.Potions, MiningRules.FoxRevealed(p), p.DeepestDepth,
                 MiningRules.StatsFor(p.Gear), p.Renown, p.Swings, p.Crits, p.NodesBroken, p.Kills, ToTrip(p), p.Feats, p.Achievements,
                 p.Coins, p.HouseLevel, p.TorchStock, MiningRules.Belt(p), MiningRules.Prices(p), MiningRules.BestGear(p), p.Fireball,
                 p.Revives, p.Recalls, MiningRules.BlessingsLeft(p, DateTime.UtcNow), p.Bombs, MiningRules.BombCap(p), p.GreaterPotions,
-                p.Quests, p.QuestsDone, p.WyrmKills);
+                p.Quests, p.QuestsDone, p.WyrmKills, p.HolyTorchStock, p.BombPouch);
 
         private static MiningScore ToScore(MiningProfile p) => new(p.Username, p.Renown, MiningRules.BestGear(p), p.DeepestDepth, p.NodesBroken, p.ForgeLevel, p.HouseLevel, p.Coins, p.Mined.GetValueOrDefault(MiningRules.Diamond), p.Achievements.Count);
     }
