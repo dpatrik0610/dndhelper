@@ -60,7 +60,7 @@ namespace dndhelper.Services
         public const int MaxAchievements = 300;
         private static readonly Regex FeatKey = new("^[a-zA-Z0-9_-]{1,40}$", RegexOptions.Compiled);
         public const int MaxPotions = 5;
-        public const int MaxTorchStock = 99;
+        public const int MaxTorchStock = 100;
         public const long TorchPrice = 10;
         public const string HolyTorch = "holyTorch";
         public const int HolyTorchFrom = 6;
@@ -620,7 +620,8 @@ namespace dndhelper.Services
             var boon = item is Chart or LampOil or MagmaCore;
             var room = item switch
             {
-                "torch" or HolyTorch => MaxTorchStock - p.TorchStock - p.HolyTorchStock,
+                "torch" => MaxTorchStock - p.TorchStock,
+                HolyTorch => MaxTorchStock - p.HolyTorchStock,
                 "potion" or Greater => Belt(p) - p.Potions - p.GreaterPotions,
                 _ when boon => p.Trip?.Boons.Contains(item) == false ? 1 : 0,
                 Fireball => p.Firebolt && !p.Fireball ? 1 : 0,
@@ -630,7 +631,8 @@ namespace dndhelper.Services
             if (count < 1 || count > room)
                 throw new InvalidOperationException(item switch
                 {
-                    "torch" or HolyTorch => "Your torch bundle can't hold that many.",
+                    "torch" => "Your regular torch stack can't hold that many.",
+                    HolyTorch => "Your holy torch stack can't hold that many.",
                     "potion" or Greater => "Your belt can't hold that many potions.",
                     _ when boon => "Moss only had the one.",
                     Fireball => p.Fireball ? "You already know Fireball." : "Learn Firebolt first.",
