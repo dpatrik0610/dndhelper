@@ -153,7 +153,7 @@ namespace dndhelper.Services
             ("electrum", "Electrum", "#e3d27f", "Gold and silver occur together in this pale yellow ore."),
             ("coldIron", "Cold Iron", "#6f90ab", "Smiths work it cold. Even a brush against bare cold iron makes the fey recoil."),
             ("platinum", "Platinum", "#5898f2", "Pale blue where it catches the light and heavy in the hand. Rare enough for a king's mint."),
-            ("feverIron", "Fever Iron", "#e0503a", "Warm to the touch, even after a night out of the mine."),
+            ("feverIron", "Thermium", "#e0503a", "Warm to the touch, even after a night out of the mine."),
             ("darksteel", "Darksteel", "#7a8296", "The dwarves keep their method to themselves. Their dark iron never rusts."),
             ("hizagkuur", "Hizagkuur", "#c07a3a", "A dwarven bronze that stores lightning. The vein releases a shock when it breaks, so back away or use a bomb."),
             ("byeshk", "Byeshk", "#a46ad6", "Purple ore used against creatures from beyond the stars. Standing near a vein hurts. Break it from a distance with a bomb."),
@@ -205,7 +205,7 @@ namespace dndhelper.Services
         {
             new("rimebronze", "Rimebronze", "#8fb8cc", "Mix cold iron with tin and the finished bar rings like a bell when struck in the cold.", 4,
                 new() { ["coldIron"] = 3, ["tin"] = 8 }),
-            new("emberbrass", "Emberbrass", "#e8743a", "Copper and fever iron. The bars stay warm long after they come out of the forge.", 5,
+            new("emberbrass", "Emberbrass", "#e8743a", "Copper and Thermium. The bars stay warm long after they come out of the forge.", 5,
                 new() { ["feverIron"] = 3, ["copper"] = 8 }),
             new("stormsilver", "Stormsilver", "#a8c0f0", "Hizagkuur holds a charge, and silver carries it. A finished bar hums before a storm.", 6,
                 new() { ["hizagkuur"] = 3, ["silver"] = 8 }),
