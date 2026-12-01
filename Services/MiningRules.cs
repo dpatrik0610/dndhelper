@@ -10,7 +10,7 @@ namespace dndhelper.Services
     {
         public sealed record Ore(string Key, string Name, string Color, string Lore, long Hardness, long Value);
         public sealed record Slot(string Key, string Noun, string Starter, string Stat, double CostMult);
-        public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth, int Reach, bool Wide, bool Vein, int OreSight, int SetBonus, double Armor, bool ChainCrit, double DashMult, int DashTiles, int DashMs);
+        public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth, int Reach, bool Wide, bool Vein, bool Cleave, int OreSight, int SetBonus, double Armor, bool ChainCrit, double DashMult, int DashTiles, int DashMs);
         public sealed record Forge(int Level, string Name, double Discount, Dictionary<string, long>? Cost, long CoinCost)
         {
             public int MaxTier => Level;
@@ -163,7 +163,7 @@ namespace dndhelper.Services
             ("darksteel", "Darksteel", "#7a8296", "The dwarves keep their method to themselves. Their dark iron never rusts."),
             ("hizagkuur", "Hizagkuur", "#c07a3a", "A dwarven bronze that stores lightning. The vein releases a shock when it breaks, so back away or use a bomb."),
             ("byeshk", "Byeshk", "#a46ad6", "Purple ore used against creatures from beyond the stars. Standing near a vein hurts. Break it from a distance with a bomb."),
-            ("flametouchedIron", "Flametouched Iron", "#ff8a33", "Iron touched by the Silver Flame. Fiends fear blades made from it."),
+            ("flametouchedIron", "Scorching Cinder", "#ff8a33", "Still glowing from the heat of the Flamewell. Thora forges it into Cinderite."),
             ("targath", "Targath", "#c9d6e2", "Ask a Mror smith for silver and they'll try to sell you targath instead."),
             ("dlarun", "Dlarun", "#f4eee0", "Bone white and about as light as ash. Working it at the forge takes patience."),
             ("arandur", "Arandur", "#45d08f", "A green sheen gives it away. Smiths in the Underdark know the ore well."),
@@ -188,7 +188,7 @@ namespace dndhelper.Services
         public const string Boots = "boots";
 
         private static readonly string?[] SetNames =
-            { null, "Copper", "Iron", "Gold", "Cold Iron", "Darksteel", "Byeshk", "Flametouched Iron", "Mithral", "Adamantine", "Starmetal" };
+            { null, "Copper", "Iron", "Gold", "Cold Iron", "Darksteel", "Byeshk", "Cinderite", "Mithral", "Adamantine", "Starmetal" };
 
         public static readonly Forge[] Forges =
         {
@@ -215,7 +215,7 @@ namespace dndhelper.Services
                 new() { ["feverIron"] = 3, ["copper"] = 8 }),
             new("stormsilver", "Stormsilver", "#a8c0f0", "Hizagkuur holds a charge, and silver carries it. A finished bar hums before a storm.", 6,
                 new() { ["hizagkuur"] = 3, ["silver"] = 8 }),
-            new("flamegilt", "Flamegilt", "#ffb347", "The smith pours molten gold over flametouched iron while the Silver Flame is still burning in it.", 7,
+            new("flamegilt", "Flamegilt", "#ffb347", "The smith pours molten gold over Scorching Cinder while it still glows.", 7,
                 new() { ["flametouchedIron"] = 3, ["gold"] = 8 }),
             new("wraithplate", "Wraithplate", "#e2dcef", "Bone-white dlarun bound with platinum. A plate of it barely weighs anything in your hand.", 8,
                 new() { ["dlarun"] = 3, ["platinum"] = 8 }),
@@ -273,8 +273,9 @@ namespace dndhelper.Services
             int T(string s) => TierOf(gear, s);
             var tiers = Slots.Select(s => T(s.Key)).Distinct().ToList();
             var set = tiers.Count == 1 ? tiers[0] : 0;
+            var setArmor = set switch { 2 => 0.15, 8 => 0.20, >= 9 => 0.30, _ => 0 };
             return new Stats(
-                Power: (long)Math.Round(3 * Math.Pow(2.4, T("pickaxe"))),
+                Power: (long)Math.Round(3 * Math.Pow(2.4, T("pickaxe")) * (set == 8 ? 1.10 : 1)),
                 SwingMs: 650 - 35 * T("gauntlets") - (set == 5 ? 40 : 0),
                 Light: Math.Round(2.2 + 0.3 * T("helm") + (set == 1 ? 0.5 : set == 10 ? 1 : 0), 2),
                 MaxHp: 20L << T("helm"),
@@ -287,9 +288,10 @@ namespace dndhelper.Services
                 Reach: T("pickaxe") >= 6 ? 2 : 1,
                 Wide: T("pickaxe") >= 9,
                 Vein: T("pickaxe") >= 10,
+                Cleave: T("pickaxe") >= 8,
                 OreSight: T("helm") >= 7 ? T("helm") - 4 : 0,
                 SetBonus: set,
-                Armor: (set == 9 ? 0.3 : set == 2 ? 0.15 : 0) + (T("gauntlets") >= 2 ? 0.01 * T("gauntlets") : 0),
+                Armor: setArmor + (T("gauntlets") >= 2 ? 0.01 * T("gauntlets") : 0),
                 ChainCrit: T("charm") >= 8,
                 DashMult: Math.Round(1 + 0.2 * T(Boots), 2),
                 DashTiles: 2 + (T(Boots) >= 4 ? 1 : 0) + (T(Boots) >= 8 ? 1 : 0) + (set == 8 ? 1 : 0),
