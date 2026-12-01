@@ -34,6 +34,9 @@ namespace dndhelper.Models
         public long Coins { get; set; }
         public int ChristmasClaimYear { get; set; }
         public List<int> ChristmasClaimedDays { get; set; } = new();
+        public int ChristmasBlessingDay { get; set; }
+        [BsonIgnoreIfDefault]
+        public bool ChristmasCoinsRebalanced { get; set; }
         public int HouseLevel { get; set; } = 1;
         public int TorchStock { get; set; } = 12;
         public int HolyTorchStock { get; set; }

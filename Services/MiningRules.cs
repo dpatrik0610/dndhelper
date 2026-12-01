@@ -864,6 +864,7 @@ namespace dndhelper.Services
         {
             var trip = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");
             var st = StatsFor(p.Gear);
+            var bonusOre = p.Blessings.GetValueOrDefault(MiningChristmas.Blessing) > now ? 1 : 0;
             p.Tokens = Math.Min(Burst, p.Tokens + Math.Max(0, (now - p.TokensAt).TotalMilliseconds) / st.SwingMs);
             p.TokensAt = now;
             var depth = Depths[trip.Depth - 1];
@@ -927,7 +928,7 @@ namespace dndhelper.Services
                 var ore = OreIndex(cell);
                 if (ore < 0) return;
                 p.NodesBroken++;
-                var amount = (long)Math.Floor(st.Yield) + (rng.NextDouble() < st.Yield % 1 ? 1 : 0) + (p.Pet == "ferret" ? 1 : 0);
+                var amount = (long)Math.Floor(st.Yield) + (rng.NextDouble() < st.Yield % 1 ? 1 : 0) + (p.Pet == "ferret" ? 1 : 0) + bonusOre;
                 var key = Ores[ore].Key;
                 var collected = Stash(p, drops, key, amount);
                 if (collected > 0) minedOre[key] = minedOre.GetValueOrDefault(key) + collected;

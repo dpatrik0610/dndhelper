@@ -77,11 +77,19 @@ namespace dndhelper.Services
 
         public async Task<MiningState> GetAsync(string userId, string username)
         {
-            var p = await LoadAsync(userId, username);
-            if (!MiningQuests.Tend(p, DateTime.UtcNow, Random.Shared)) return ToState(p);
-            try { await SaveAsync(p); }
-            catch (ConcurrencyException) { p = await LoadAsync(userId, username); }
-            return ToState(p);
+            for (var attempt = 0; ; attempt++)
+            {
+                var p = await LoadAsync(userId, username);
+                var coinsUpgraded = MiningChristmas.UpgradeClaimedCoins(p);
+                if (!MiningQuests.Tend(p, DateTime.UtcNow, Random.Shared) && !coinsUpgraded) return ToState(p);
+                try
+                {
+                    await SaveAsync(p);
+                    return ToState(p);
+                }
+                catch (ConcurrencyException) when (coinsUpgraded && attempt < 2) { }
+                catch (ConcurrencyException) { return ToState(await LoadAsync(userId, username)); }
+            }
         }
 
         public Task<MiningState> DescendAsync(string userId, string username, int depth) =>
@@ -135,7 +143,7 @@ namespace dndhelper.Services
             UpdateAsync(userId, username, p => MiningQuests.Abandon(p, id, DateTime.UtcNow, Random.Shared));
 
         public Task<(MiningState State, MiningScore Score)> ClaimChristmasAsync(string userId, string username, int day) =>
-            UpdateScoredAsync(userId, username, p => MiningChristmas.Claim(p, day, DateTimeOffset.UtcNow));
+            UpdateScoredAsync(userId, username, p => MiningChristmas.Claim(p, day, DateTimeOffset.UtcNow, Random.Shared));
 
         public async Task<(MiningState State, MiningScore Score)> TurnInQuestAsync(string userId, string username, string id)
         {
