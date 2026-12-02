@@ -101,8 +101,8 @@ namespace dndhelper.Services
         public const int MaxRevives = 3;
         public const int MaxRecalls = 5;
         public const int MaxBlessingMinutes = 30;
-        public static readonly int[] BlessingMinutes = { 1, 5, 10 };
-        private static readonly (string Kind, long PerMinute)[] BlessingKinds = { ("shield", 600), ("regen", 600), ("glow", 300) };
+        private static readonly string[] BlessingKinds = { "shield", "regen", "glow" };
+        private static readonly (int Minutes, long Price)[] BlessingOffers = { (5, 3_000), (15, 10_000), (30, 20_000) };
         public static readonly Dictionary<string, long> ChurchWares = BuildChurch();
 
         private static Dictionary<string, long> BuildChurch()
@@ -112,9 +112,9 @@ namespace dndhelper.Services
                 [Greater] = GreaterPotionPrice, [Revive] = RevivePrice, [Recall] = RecallPrice,
                 [HolyTorch] = HolyTorchPrice, [Bomb] = ChapelBombPrice, [BombPouch] = 5_000,
             };
-            foreach (var (kind, perMinute) in BlessingKinds)
-                foreach (var minutes in BlessingMinutes)
-                    wares[$"{kind}-{minutes}"] = perMinute * (minutes == 1 ? 1 : minutes == 5 ? 4 : 7);
+            foreach (var kind in BlessingKinds)
+                foreach (var (minutes, price) in BlessingOffers)
+                    wares[$"{kind}-{minutes}"] = price;
             return wares;
         }
         public const int MossMarkup = 2;
