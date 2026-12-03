@@ -228,11 +228,12 @@ namespace dndhelper.Services
         public static Alloy AlloyFor(int tier) => Alloys.First(a => a.Tier == tier);
 
         private const string DancingSwordPetKey = "beetle"; // Preserve existing ownership and follower selections.
+        private const string MossGuardianPetKey = "blinkdog";
 
         public static readonly Pet[] Pets = new (string Key, string Name)[]
         {
             ("bat", "Cave Bat"), ("moth", "Lantern Moth"), ("toad", "Rock Toad"), ("ferret", "Pocket Ferret"),
-            (DancingSwordPetKey, "Dancing Sword"), ("owlbear", "Owlbear Cub"), ("blinkdog", "Blink Dog Pup"), ("mimic", "Pocket Mimic"),
+            (DancingSwordPetKey, "Dancing Sword"), ("owlbear", "Owlbear Cub"), (MossGuardianPetKey, "Moss Guardian"), ("mimic", "Pocket Mimic"),
             ("wisp", "Crystal Wisp"), ("dragon", "Baby Dragon"),
         }.Select((p, i) =>
         {
