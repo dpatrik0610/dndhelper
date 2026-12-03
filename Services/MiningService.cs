@@ -10,7 +10,8 @@ using System.Threading.Tasks;
 
 namespace dndhelper.Services
 {
-    public record MiningTripState(int Depth, string Map, List<int> Ladders, List<int> Torches, Dictionary<string, long> Satchel, int? Trader, int? Motherlode, Dictionary<string, long>? Wares, List<string> Boons, Dictionary<string, long> Pile, double? Hp, int? Pos, int? Wyrm = null, int W = MiningRules.MapW, List<int>? HolyTorches = null);
+    public record MiningTripState(int Depth, string Map, List<int> Ladders, List<int> Torches, Dictionary<string, long> Satchel, int? Trader, int? Motherlode, Dictionary<string, long>? Wares, List<string> Boons, Dictionary<string, long> Pile, double? Hp, int? Pos, int? Wyrm = null, int W = MiningRules.MapW, List<int>? HolyTorches = null,
+        Dictionary<int, int>? OreBlasts = null, HashSet<int>? CrawledVeins = null);
     public record MiningState(
         Dictionary<string, long> Ores, Dictionary<string, long> Mined, Dictionary<string, int> Gear, int ForgeLevel,
         List<string> Pets, string? Pet, List<int> Pages, bool Firebolt, int Potions, bool FoxRevealed, int DeepestDepth, MiningRules.Stats Stats,
@@ -24,7 +25,7 @@ namespace dndhelper.Services
         List<MiningRules.Blast>? Bombs = null, int DrankGreater = 0, bool Wyrm = false, List<int>? HolyTorches = null);
     public record MiningFeatsRequest(Dictionary<string, long>? Feats, List<string>? Unlocked);
     public record MiningDigResult(Dictionary<string, long> Satchel, Dictionary<string, long> Drops, int DeepestDepth, MiningTripState? Trip, int Cores = 0, List<MiningRules.LootFind>? Loot = null, int Diamonds = 0, Dictionary<string, long>? Pile = null, long WyrmCoins = 0, bool Bag = false, List<MiningQuest>? Quests = null,
-        Dictionary<string, long>? Feats = null, int? WyrmKills = null, int? TorchStock = null, int? HolyTorchStock = null);
+        Dictionary<string, long>? Feats = null, int? WyrmKills = null, int? TorchStock = null, int? HolyTorchStock = null, int? Bombs = null);
     public record MiningTier(int Tier, string Name, Dictionary<string, long>? Cost, MiningRules.Stats Stats);
     public record MiningSlotInfo(string Key, string Noun, string Stat, List<MiningTier> Tiers);
     public record MiningConfig(
@@ -116,7 +117,7 @@ namespace dndhelper.Services
                 outcome.Resync || outcome.Descended ? ToTrip(p) : null, outcome.Cores, outcome.Loot, outcome.Diamonds,
                 p.Trip.Pile, outcome.WyrmCoins, outcome.Bag, p.Quests,
                 wyrmSlain || request.Feats is { Count: > 0 } ? p.Feats : null, wyrmSlain ? p.WyrmKills : null,
-                p.TorchStock, p.HolyTorchStock);
+                p.TorchStock, p.HolyTorchStock, outcome.Resync || outcome.Descended ? p.Bombs : null);
         }
 
         public Task<(MiningState State, MiningScore Score)> BankAsync(string userId, string username, bool fainted) =>
@@ -274,7 +275,7 @@ namespace dndhelper.Services
         }
 
         private static MiningTripState? ToTrip(MiningProfile p) =>
-            p.Trip is not { } t ? null : new MiningTripState(t.Depth, t.Map, t.Ladders, t.Torches, t.Satchel, t.Trader, t.Motherlode, MiningRules.Wares(p), t.Boons, t.Pile, t.Hp, t.Pos, t.Wyrm, t.W, t.HolyTorches);
+            p.Trip is not { } t ? null : new MiningTripState(t.Depth, t.Map, t.Ladders, t.Torches, t.Satchel, t.Trader, t.Motherlode, MiningRules.Wares(p), t.Boons, t.Pile, t.Hp, t.Pos, t.Wyrm, t.W, t.HolyTorches, t.OreBlasts, t.CrawledVeins);
 
         private static MiningState ToState(MiningProfile p) =>
             new(p.Ores, p.Mined, p.Gear, p.ForgeLevel, p.Pets, p.Pet, p.Pages, p.Firebolt, p.Potions, MiningRules.FoxRevealed(p), p.DeepestDepth,

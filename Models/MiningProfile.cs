@@ -1,5 +1,6 @@
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
+using MongoDB.Bson.Serialization.Options;
 using System;
 using System.Collections.Generic;
 
@@ -87,6 +88,9 @@ namespace dndhelper.Models
     {
         public int Depth { get; set; } = 1;
         public string Map { get; set; } = string.Empty;
+        [BsonDictionaryOptions(DictionaryRepresentation.ArrayOfArrays)]
+        public Dictionary<int, int> OreBlasts { get; set; } = new();
+        public HashSet<int> CrawledVeins { get; set; } = new();
         public List<int> Ladders { get; set; } = new();
         public List<int> Torches { get; set; } = new();
         public List<int> HolyTorches { get; set; } = new();

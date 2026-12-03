@@ -8,7 +8,7 @@ namespace dndhelper.Services
 {
     public static class MiningRules
     {
-        public sealed record Ore(string Key, string Name, string Color, string Lore, long Hardness, long Value);
+        public sealed record Ore(string Key, string Name, string Color, string Lore, long Hardness, long Value, int BombHits, bool Crawls);
         public sealed record Slot(string Key, string Noun, string Starter, string Stat, double CostMult);
         public sealed record Stats(long Power, int SwingMs, double Light, long MaxHp, double CritZone, double CritMult, double Luck, double Yield, int Capacity, int MaxDepth, int Reach, bool Wide, bool Vein, bool Cleave, int OreSight, int SetBonus, double Armor, bool ChainCrit, double DashMult, int DashTiles, int DashMs);
         public sealed record Forge(int Level, string Name, double Discount, Dictionary<string, long>? Cost, long CoinCost)
@@ -19,7 +19,7 @@ namespace dndhelper.Services
         public sealed record Pet(string Key, string Name, int Tier, bool Mythic, Dictionary<string, long> Cost);
         public sealed record House(int Level, string Name, long Cost, double SellBonus, int Belt);
         public sealed record Depth(int Number, string Name, long StoneHp, long SealHp, long MonsterHp, long MonsterDamage, long KillLoot);
-        public sealed record Break(int I, int S, int C);
+        public sealed record Break(int I, int S, int C, int? CrawlTo = null);
         public sealed record Blast(int I, int After);
         public sealed record LootFind(int I, Dictionary<string, long> Ores);
         public sealed record DigOutcome(Dictionary<string, long> Drops, IReadOnlyDictionary<string, long> MinedOre,
@@ -90,6 +90,9 @@ namespace dndhelper.Services
         public const int BombPouchCap = 100;
         public static readonly Dictionary<string, long> BombPouchOreCost = new() { ["byeshk"] = 100, ["hizagkuur"] = 100 };
         public const int BombRadius = 7;
+        private const int BlastResistantOreTier = 8;
+        private const int ResistantOreBombHits = 3;
+        private const string CrawlingOre = "arandur";
         public const int BombBigBagTier = 7;
         public static int BombCap(MiningProfile p) => p.BombPouch ? BombPouchCap : TierOf(p.Gear, "satchel") >= BombBigBagTier ? 5 : 3;
         public const string Greater = "greater";
@@ -166,14 +169,16 @@ namespace dndhelper.Services
             ("flametouchedIron", "Scorching Cinder", "#ff8a33", "Still glowing from the heat of the Flamewell. Thora forges it into Cinderite."),
             ("targath", "Targath", "#c9d6e2", "Ask a Mror smith for silver and they'll try to sell you targath instead."),
             ("dlarun", "Dlarun", "#f4eee0", "Bone white and about as light as ash. Working it at the forge takes patience."),
-            ("arandur", "Arandur", "#45d08f", "A green sheen gives it away. Smiths in the Underdark know the ore well."),
+            (CrawlingOre, "Arandur", "#45d08f", "When cracked, this green vein can crawl once into neighboring stone."),
             ("mithral", "Mithral", "#bfe6ff", "As strong as steel at a fraction of the weight. A piece this size is worth a fortune."),
             ("adamantine", "Adamantine", "#d4282f", "About as hard a metal as you'll find anywhere. Set aside a good pick for it."),
             ("khyberDragonshard", "Khyber Dragonshard", "#a8359a", "A dark red crystal found deep underground. Spellcasters use it for binding."),
             ("starmetal", "Starmetal", "#9db6ff", "Metal from a star that fell ages ago. Get close and you can hear a low hum."),
         }.Select((o, i) => new Ore(o.Key, o.Name, o.Color, o.Lore,
             (long)Math.Round(10 * Math.Pow(1.55, i)),
-            (long)Math.Round(Math.Pow(1.6, i)))).ToArray();
+            (long)Math.Round(Math.Pow(1.6, i)),
+            i / 2 + 1 >= BlastResistantOreTier ? ResistantOreBombHits : 1,
+            o.Key == CrawlingOre)).ToArray();
 
         public static readonly Slot[] Slots =
         {
@@ -878,6 +883,7 @@ namespace dndhelper.Services
             var diamonds = 0;
             var resync = false;
             var area = 1.0 + (st.Wide ? 3 : 0) + (st.Vein ? 3 : 0) + (st.ChainCrit ? 1 : 0);
+            var pickTier = TierOf(p.Gear, "pickaxe");
 
             int PlaceTorches(IReadOnlyList<int> placements, List<int> placed, List<int> other, int stock)
             {
@@ -907,6 +913,8 @@ namespace dndhelper.Services
                 i = GeodeCenter(m, i, trip.W);
                 var cell = m[i];
                 m[i] = Open;
+                trip.OreBlasts.Remove(i);
+                trip.CrawledVeins.Remove(i);
                 if (IsGeode(cell))
                 {
                     if (cell == Geode)
@@ -953,6 +961,15 @@ namespace dndhelper.Services
                             var i = y * trip.W + x;
                             var cell = m[i];
                             if (cell is Open or Bedrock or Seal or Mimic) continue;
+                            if (OreIndex(cell) is var ore and >= 0)
+                            {
+                                var hits = trip.OreBlasts.GetValueOrDefault(i) + 1;
+                                if (hits < Ores[ore].BombHits)
+                                {
+                                    trip.OreBlasts[i] = hits;
+                                    continue;
+                                }
+                            }
                             Smash(i);
                         }
                 }
@@ -971,9 +988,26 @@ namespace dndhelper.Services
                 var ok = b.I >= 0 && b.I < m.Length && b.S >= 1 && b.C >= 0 && b.C <= b.S && (b.C == 0 || st.CritZone > 0);
                 var cell = ok ? m[b.I] : Bedrock;
                 var cost = b.S / (IsGeode(cell) ? 1 : area);
-                ok = ok && cost <= p.Tokens && cell != Bedrock && cell != Open && cell != Mimic && BordersOpen(m, b.I, trip.W)
-                    && Dealt(st, TierOf(p.Gear, "pickaxe"), cell, trip.Depth, b.S, b.C) >= HpOf(cell, trip.Depth)
-                    && (cell != Seal || TierOf(p.Gear, "pickaxe") >= trip.Depth);
+                ok = ok && cost <= p.Tokens && cell != Bedrock && cell != Open && cell != Mimic && BordersOpen(m, b.I, trip.W);
+                var dealt = ok ? Dealt(st, pickTier, cell, trip.Depth, b.S, b.C) : 0;
+                if (b.CrawlTo is { } to)
+                {
+                    var ore = OreIndex(cell);
+                    if (!ok || to < 0 || to >= m.Length || m[to] != Stone || trip.CrawledVeins.Contains(b.I)
+                        || ore < 0 || !Ores[ore].Crawls
+                        || Math.Abs(to % trip.W - b.I % trip.W) + Math.Abs(to / trip.W - b.I / trip.W) != 1
+                        || dealt * 2 < HpOf(cell, trip.Depth))
+                    {
+                        resync = true;
+                        break;
+                    }
+                    (m[b.I], m[to]) = (m[to], m[b.I]);
+                    trip.CrawledVeins.Add(to);
+                    if (trip.OreBlasts.Remove(b.I, out var hits)) trip.OreBlasts[to] = hits;
+                    // These strikes travel with the vein and are counted when it breaks.
+                    continue;
+                }
+                ok = ok && dealt >= HpOf(cell, trip.Depth) && (cell != Seal || pickTier >= trip.Depth);
                 if (!ok)
                 {
                     resync = true;
