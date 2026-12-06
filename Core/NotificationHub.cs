@@ -19,6 +19,8 @@ namespace dndhelper.Core
             _logger = logger;
         }
 
+        public Task Ping() => Task.CompletedTask;
+
         public override async Task OnConnectedAsync()
         {
             var userId = Context.UserIdentifier;
