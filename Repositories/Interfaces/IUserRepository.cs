@@ -1,6 +1,7 @@
 ﻿using dndhelper.Authentication;
 using dndhelper.Models;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace dndhelper.Repositories.Interfaces
@@ -22,6 +23,7 @@ namespace dndhelper.Repositories.Interfaces
         /// <summary>Active users with at least one catch (username + counts only).</summary>
         Task<List<User>> GetCritterCatchersAsync();
         Task LogCritterCatchAsync(CritterCatch entry);
+        Task<List<int?>> GetRecentCritterCatchTimesAsync(string userId, int limit, CancellationToken cancellationToken);
         Task<Dictionary<string, double?>> GetAverageCritterCatchTimesAsync(string? userId = null);
     }
 }

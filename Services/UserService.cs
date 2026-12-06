@@ -7,10 +7,12 @@ using dndhelper.Services.Interfaces;
 using dndhelper.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using MongoDB.Driver;
 using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace dndhelper.Services
@@ -240,6 +242,10 @@ namespace dndhelper.Services
             "Golden Rogue AI", "Golden Peacock", "Golden Scarab", "Golden Quill", "Golden Soul Coin", "Golden Dove", "Golden Turtle",
         };
 
+        private const int FastCatchThresholdMs = 150;
+        private const int FastCatchReviewWindow = 5;
+        private const int FastCatchesForReview = 3;
+
         public async Task<CritterScoreDto?> RecordCritterCatchAsync(string userId, string critter, string spawnId)
         {
             Guard.NotNullOrWhiteSpace(userId, nameof(userId));
@@ -261,7 +267,28 @@ namespace dndhelper.Services
             _logger.Information("Critter caught: {Critter} by {Username} ({UserId}) in {CatchTimeMs} ms at {CaughtAt:o}",
                 critter, user.Username, userId, catchTimeMs, caughtAt);
             var averages = await _repository.GetAverageCritterCatchTimesAsync(userId);
+            if (catchTimeMs < FastCatchThresholdMs)
+                await ReviewFastCritterCatchAsync(userId, catchTimeMs);
             return ToCritterScore(user, averages.GetValueOrDefault(userId));
+        }
+
+        private async Task ReviewFastCritterCatchAsync(string userId, int catchTimeMs)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            try
+            {
+                var recent = await _repository.GetRecentCritterCatchTimesAsync(userId, FastCatchReviewWindow, timeout.Token);
+                var fast = recent.Count(time => time < FastCatchThresholdMs);
+                if (fast >= FastCatchesForReview)
+                {
+                    _logger.Warning("Critter catch timing review for {UserId}: {FastCatchCount} of {TimedCatchCount} recent catches under {ThresholdMs} ms. Latest catch took {CatchTimeMs} ms",
+                        userId, fast, recent.Count, FastCatchThresholdMs, catchTimeMs);
+                }
+            }
+            catch (Exception ex) when (ex is MongoException or TimeoutException or OperationCanceledException)
+            {
+                _logger.Debug(ex, "Could not review critter catch timing for {UserId}", userId);
+            }
         }
 
         public async Task<List<CritterScoreDto>> GetCritterScoreboardAsync()

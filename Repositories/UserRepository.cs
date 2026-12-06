@@ -9,6 +9,7 @@ using Serilog;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace dndhelper.Repositories
@@ -107,6 +108,17 @@ namespace dndhelper.Repositories
         }
 
         public Task LogCritterCatchAsync(CritterCatch entry) => _critterCatches.InsertOneAsync(entry);
+
+        public Task<List<int?>> GetRecentCritterCatchTimesAsync(string userId, int limit, CancellationToken cancellationToken)
+        {
+            var f = Builders<CritterCatch>.Filter;
+            return _critterCatches.Find(f.Eq(c => c.UserId, userId) & f.Ne(c => c.CatchTimeMs, null))
+                .SortByDescending(c => c.CaughtAt)
+                .ThenByDescending(c => c.Id)
+                .Limit(limit)
+                .Project(c => c.CatchTimeMs)
+                .ToListAsync(cancellationToken);
+        }
 
         public async Task<Dictionary<string, double?>> GetAverageCritterCatchTimesAsync(string? userId = null)
         {
