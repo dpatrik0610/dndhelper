@@ -7,6 +7,7 @@ using dndhelper.Services.Interfaces;
 using dndhelper.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.SignalR;
 using MongoDB.Driver;
 using Serilog;
 using System;
@@ -22,14 +23,17 @@ namespace dndhelper.Services
         private readonly ICharacterRepository _characterRepository;
         private readonly ICampaignRepository _campaignRepository;
         private readonly CritterSpawner _critterSpawner;
+        private readonly IHubContext<NotificationHub> _hub;
 
         public UserService(IUserRepository repository, ILogger logger, IAuthorizationService authorizationService,
-        IHttpContextAccessor httpContextAccessor, ICharacterRepository characterRepository, ICampaignRepository campaignRepository, CritterSpawner critterSpawner)
+        IHttpContextAccessor httpContextAccessor, ICharacterRepository characterRepository, ICampaignRepository campaignRepository,
+        CritterSpawner critterSpawner, IHubContext<NotificationHub> hub)
             : base(repository, logger, authorizationService, httpContextAccessor)
         {
             _characterRepository = Guard.NotNull(characterRepository, nameof(characterRepository));
             _campaignRepository = Guard.NotNull(campaignRepository, nameof(campaignRepository));
             _critterSpawner = Guard.NotNull(critterSpawner, nameof(critterSpawner));
+            _hub = Guard.NotNull(hub, nameof(hub));
         }
 
         /// <summary>Every user with their characters and campaign memberships, without password hashes.</summary>
@@ -245,10 +249,38 @@ namespace dndhelper.Services
         private const int FastCatchThresholdMs = 150;
         private const int FastCatchReviewWindow = 5;
         private const int FastCatchesForReview = 3;
+        private const int ClientCatchReviewWindow = 10;
+        private const int ClientCatchReviewSampleSize = 8;
+        private const int MaxClientCatchTimeMs = 30_000;
+        private const int ClientTimingAbsoluteToleranceMs = 5;
+        private const double ClientTimingRelativeTolerance = 0.05;
 
-        public async Task<CritterScoreDto?> RecordCritterCatchAsync(string userId, string critter, string spawnId)
+        public async Task<CritterScoreDto?> RecordCritterCatchAsync(
+            string userId, string critter, string spawnId, int? clientCatchTimeMs)
         {
             Guard.NotNullOrWhiteSpace(userId, nameof(userId));
+            if (clientCatchTimeMs is < 0 or > MaxClientCatchTimeMs)
+                throw CustomExceptions.ThrowArgumentException(_logger, nameof(clientCatchTimeMs));
+            if (_critterSpawner.TryReportDecoyClaim(spawnId, userId))
+            {
+                var decoyOwner = await _repository.GetByIdAsync(userId);
+                if (decoyOwner != null)
+                {
+                    await _repository.LogCritterCatchAsync(new CritterCatch
+                    {
+                        UserId = userId,
+                        Username = decoyOwner.Username,
+                        Critter = "Decoy",
+                        CaughtAt = DateTime.UtcNow,
+                        ClientCatchTimeMs = clientCatchTimeMs,
+                        IsDecoy = true,
+                    });
+                    _logger.Warning("Decoy critter claim by {Username} ({UserId})", decoyOwner.Username, userId);
+                    await _hub.Clients.Group($"user_{userId}").SendAsync("CritterPrank");
+                }
+                return null;
+            }
+
             var golden = !string.IsNullOrEmpty(critter) && GoldenCritters.Contains(critter);
             if (string.IsNullOrEmpty(critter) || (!golden && !Critters.Contains(critter)))
                 throw CustomExceptions.ThrowArgumentException(_logger, nameof(critter));
@@ -263,32 +295,55 @@ namespace dndhelper.Services
                 Critter = critter,
                 CaughtAt = caughtAt,
                 CatchTimeMs = catchTimeMs,
+                ClientCatchTimeMs = clientCatchTimeMs,
             });
-            _logger.Information("Critter caught: {Critter} by {Username} ({UserId}) in {CatchTimeMs} ms at {CaughtAt:o}",
-                critter, user.Username, userId, catchTimeMs, caughtAt);
+            _logger.Information("Critter caught: {Critter} by {Username} ({UserId}) in {CatchTimeMs} ms server-side and {ClientCatchTimeMs} ms client-side at {CaughtAt:o}",
+                critter, user.Username, userId, catchTimeMs, clientCatchTimeMs, caughtAt);
             var averages = await _repository.GetAverageCritterCatchTimesAsync(userId);
-            if (catchTimeMs < FastCatchThresholdMs)
-                await ReviewFastCritterCatchAsync(userId, catchTimeMs);
+            if (clientCatchTimeMs.HasValue || catchTimeMs < FastCatchThresholdMs)
+                await ReviewCritterCatchTimingAsync(userId, catchTimeMs);
             return ToCritterScore(user, averages.GetValueOrDefault(userId));
         }
 
-        private async Task ReviewFastCritterCatchAsync(string userId, int catchTimeMs)
+        private async Task ReviewCritterCatchTimingAsync(string userId, int catchTimeMs)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
             try
             {
-                var recent = await _repository.GetRecentCritterCatchTimesAsync(userId, FastCatchReviewWindow, timeout.Token);
-                var fast = recent.Count(time => time < FastCatchThresholdMs);
+                var recent = await _repository.GetRecentCritterCatchesAsync(userId, ClientCatchReviewWindow, timeout.Token);
+                var fast = recent.Take(FastCatchReviewWindow).Count(c => c.CatchTimeMs < FastCatchThresholdMs);
                 if (fast >= FastCatchesForReview)
                 {
                     _logger.Warning("Critter catch timing review for {UserId}: {FastCatchCount} of {TimedCatchCount} recent catches under {ThresholdMs} ms. Latest catch took {CatchTimeMs} ms",
-                        userId, fast, recent.Count, FastCatchThresholdMs, catchTimeMs);
+                        userId, fast, Math.Min(recent.Count, FastCatchReviewWindow), FastCatchThresholdMs, catchTimeMs);
+                }
+
+                var clientTimes = recent
+                    .Where(c => c.ClientCatchTimeMs.HasValue)
+                    .Select(c => (double)c.ClientCatchTimeMs!.Value)
+                    .ToArray();
+                if (clientTimes.Length < ClientCatchReviewSampleSize)
+                    return;
+
+                var median = Median(clientTimes);
+                var medianDeviation = Median(clientTimes.Select(time => Math.Abs(time - median)).ToArray());
+                if (medianDeviation <= Math.Max(ClientTimingAbsoluteToleranceMs, median * ClientTimingRelativeTolerance))
+                {
+                    _logger.Warning("Critter catch timing review for {UserId}: {ClientCatchCount} recent client timings cluster around {MedianCatchTimeMs} ms with {MedianAbsoluteDeviationMs} ms median absolute deviation",
+                        userId, clientTimes.Length, median, medianDeviation);
                 }
             }
             catch (Exception ex) when (ex is MongoException or TimeoutException or OperationCanceledException)
             {
                 _logger.Debug(ex, "Could not review critter catch timing for {UserId}", userId);
             }
+        }
+
+        private static double Median(double[] values)
+        {
+            Array.Sort(values);
+            var middle = values.Length / 2;
+            return values.Length % 2 == 0 ? (values[middle - 1] + values[middle]) / 2d : values[middle];
         }
 
         public async Task<List<CritterScoreDto>> GetCritterScoreboardAsync()

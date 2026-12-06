@@ -14,5 +14,7 @@ namespace dndhelper.Models
         public string Critter { get; set; } = string.Empty;
         public DateTime CaughtAt { get; set; } = DateTime.UtcNow;
         public int? CatchTimeMs { get; set; }
+        public int? ClientCatchTimeMs { get; set; }
+        public bool IsDecoy { get; set; }
     }
 }

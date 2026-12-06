@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Hosting;
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,6 +18,8 @@ namespace dndhelper.Core
         private sealed record Spawn(string Id, bool Golden, long SpawnTimestamp);
 
         private readonly IHubContext<NotificationHub> _hub;
+        private readonly ConcurrentDictionary<string, long> _decoys = new();
+        private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _decoyClaims = new();
         private Spawn? _current;
 
         public CritterSpawner(IHubContext<NotificationHub> hub)
@@ -37,11 +40,45 @@ namespace dndhelper.Core
             return (int)elapsed.TotalMilliseconds;
         }
 
+        public bool TryReportDecoyClaim(string spawnId, string userId)
+        {
+            if (!_decoys.TryGetValue(spawnId, out var createdAt))
+                return false;
+
+            if (Stopwatch.GetElapsedTime(createdAt) >= Lifetime)
+            {
+                _decoys.TryRemove(spawnId, out _);
+                _decoyClaims.TryRemove(spawnId, out _);
+                return false;
+            }
+
+            return _decoyClaims.TryGetValue(spawnId, out var claimers)
+                && claimers.TryAdd(userId, 0);
+        }
+
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                await Task.Delay(TimeSpan.FromSeconds(Random.Shared.Next(MinWaitSeconds, MaxWaitSeconds)), stoppingToken);
+                var waitSeconds = Random.Shared.Next(MinWaitSeconds, MaxWaitSeconds);
+                var decoyWaitSeconds = Random.Shared.Next(30, waitSeconds - 30);
+                await Task.Delay(TimeSpan.FromSeconds(decoyWaitSeconds), stoppingToken);
+
+                foreach (var decoy in _decoys)
+                {
+                    if (Stopwatch.GetElapsedTime(decoy.Value) < Lifetime) continue;
+                    _decoys.TryRemove(decoy.Key, out _);
+                    _decoyClaims.TryRemove(decoy.Key, out _);
+                }
+
+                var decoyId = Guid.NewGuid().ToString("N");
+                var golden = Random.Shared.Next(GoldenOdds) == 0;
+                _decoys[decoyId] = Stopwatch.GetTimestamp();
+                _decoyClaims[decoyId] = new ConcurrentDictionary<string, byte>();
+                await _hub.Clients.Group(NotificationHub.CritterDecoySupportGroup)
+                    .SendAsync("CritterSpawned", decoyId, golden, true, stoppingToken);
+
+                await Task.Delay(TimeSpan.FromSeconds(waitSeconds - decoyWaitSeconds), stoppingToken);
                 var spawn = new Spawn(Guid.NewGuid().ToString("N"), Random.Shared.Next(GoldenOdds) == 0, Stopwatch.GetTimestamp());
                 Volatile.Write(ref _current, spawn);
                 await _hub.Clients.All.SendAsync("CritterSpawned", spawn.Id, spawn.Golden, stoppingToken);

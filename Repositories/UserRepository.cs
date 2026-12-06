@@ -109,21 +109,29 @@ namespace dndhelper.Repositories
 
         public Task LogCritterCatchAsync(CritterCatch entry) => _critterCatches.InsertOneAsync(entry);
 
-        public Task<List<int?>> GetRecentCritterCatchTimesAsync(string userId, int limit, CancellationToken cancellationToken)
+        public Task<List<CritterCatch>> GetRecentCritterCatchesAsync(string userId, int limit, CancellationToken cancellationToken)
         {
             var f = Builders<CritterCatch>.Filter;
-            return _critterCatches.Find(f.Eq(c => c.UserId, userId) & f.Ne(c => c.CatchTimeMs, null))
+            var filter = f.Eq(c => c.UserId, userId)
+                & f.Ne(c => c.IsDecoy, true)
+                & f.Ne(c => c.CatchTimeMs, null);
+            return _critterCatches.Find(filter)
                 .SortByDescending(c => c.CaughtAt)
                 .ThenByDescending(c => c.Id)
                 .Limit(limit)
-                .Project(c => c.CatchTimeMs)
+                .Project(c => new CritterCatch
+                {
+                    CaughtAt = c.CaughtAt,
+                    CatchTimeMs = c.CatchTimeMs,
+                    ClientCatchTimeMs = c.ClientCatchTimeMs,
+                })
                 .ToListAsync(cancellationToken);
         }
 
         public async Task<Dictionary<string, double?>> GetAverageCritterCatchTimesAsync(string? userId = null)
         {
             var f = Builders<CritterCatch>.Filter;
-            var filter = f.Ne(c => c.CatchTimeMs, null);
+            var filter = f.Ne(c => c.IsDecoy, true) & f.Ne(c => c.CatchTimeMs, null);
             if (userId != null)
                 filter &= f.Eq(c => c.UserId, userId);
 

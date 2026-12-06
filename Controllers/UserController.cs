@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.SignalR;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using System.Threading.Tasks;
 
@@ -91,12 +92,15 @@ namespace dndhelper.Controllers
         }
 
         [HttpPost("me/critters/{critter}")]
-        public async Task<ActionResult<CritterScoreDto>> CatchCritter(string critter, [FromQuery] string spawn)
+        public async Task<ActionResult<CritterScoreDto>> CatchCritter(
+            string critter,
+            [FromQuery] string spawn,
+            [FromQuery, Range(0, 30_000)] int? clientCatchTimeMs)
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             if (string.IsNullOrEmpty(userId))
                 return Unauthorized();
-            var score = await _userService.RecordCritterCatchAsync(userId, critter, spawn);
+            var score = await _userService.RecordCritterCatchAsync(userId, critter, spawn, clientCatchTimeMs);
             if (score == null)
                 return NoContent();
             await _hub.Clients.All.SendAsync("CritterCaught", spawn, score.Username);

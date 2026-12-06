@@ -12,6 +12,8 @@ namespace dndhelper.Core
     [Authorize]
     public class NotificationHub : Hub
     {
+        public const string CritterDecoySupportGroup = "critter-decoy-support";
+
         private readonly ILogger _logger;
 
         public NotificationHub(ILogger logger)
@@ -20,6 +22,9 @@ namespace dndhelper.Core
         }
 
         public Task Ping() => Task.CompletedTask;
+
+        public Task EnableCritterDecoys() =>
+            Groups.AddToGroupAsync(Context.ConnectionId, CritterDecoySupportGroup);
 
         public override async Task OnConnectedAsync()
         {
