@@ -13,5 +13,6 @@ namespace dndhelper.Models
         public string Username { get; set; } = string.Empty;
         public string Critter { get; set; } = string.Empty;
         public DateTime CaughtAt { get; set; } = DateTime.UtcNow;
+        public int? CatchTimeMs { get; set; }
     }
 }

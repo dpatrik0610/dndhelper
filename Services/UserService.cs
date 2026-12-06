@@ -246,28 +246,43 @@ namespace dndhelper.Services
             var golden = !string.IsNullOrEmpty(critter) && GoldenCritters.Contains(critter);
             if (string.IsNullOrEmpty(critter) || (!golden && !Critters.Contains(critter)))
                 throw CustomExceptions.ThrowArgumentException(_logger, nameof(critter));
-            if (!_critterSpawner.TryClaim(spawnId, golden))
+            if (_critterSpawner.TryClaim(spawnId, golden) is not int catchTimeMs)
                 return null;
-            var user = await _repository.IncrementCritterAsync(userId, critter);
             var caughtAt = DateTime.UtcNow;
-            await _repository.LogCritterCatchAsync(new CritterCatch { UserId = userId, Username = user.Username, Critter = critter, CaughtAt = caughtAt });
-            _logger.Information("Critter caught: {Critter} by {Username} ({UserId}) at {CaughtAt:o}", critter, user.Username, userId, caughtAt);
-            return ToCritterScore(user);
+            var user = await _repository.IncrementCritterAsync(userId, critter);
+            await _repository.LogCritterCatchAsync(new CritterCatch
+            {
+                UserId = userId,
+                Username = user.Username,
+                Critter = critter,
+                CaughtAt = caughtAt,
+                CatchTimeMs = catchTimeMs,
+            });
+            _logger.Information("Critter caught: {Critter} by {Username} ({UserId}) in {CatchTimeMs} ms at {CaughtAt:o}",
+                critter, user.Username, userId, catchTimeMs, caughtAt);
+            var averages = await _repository.GetAverageCritterCatchTimesAsync(userId);
+            return ToCritterScore(user, averages.GetValueOrDefault(userId));
         }
 
         public async Task<List<CritterScoreDto>> GetCritterScoreboardAsync()
         {
             var users = await _repository.GetCritterCatchersAsync();
+            var averages = await _repository.GetAverageCritterCatchTimesAsync();
             return users
-                .Select(ToCritterScore)
+                .Select(u => ToCritterScore(u, averages.GetValueOrDefault(u.Id)))
                 .Where(s => s.Total > 0)
                 .OrderByDescending(s => s.Total)
                 .ThenBy(s => s.Username, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
 
-        private static CritterScoreDto ToCritterScore(User u) =>
-            new CritterScoreDto { Username = u.Username, Caught = u.CrittersCaught, Total = u.CrittersCaught.Values.Sum() };
+        private static CritterScoreDto ToCritterScore(User u, double? averageCatchTimeMs) => new CritterScoreDto
+        {
+            Username = u.Username,
+            Caught = u.CrittersCaught,
+            Total = u.CrittersCaught.Values.Sum(),
+            AverageCatchTimeMs = averageCatchTimeMs,
+        };
 
         public async Task<User?> UpdateCampaignIds(User user, List<string> campaignIds)
         {

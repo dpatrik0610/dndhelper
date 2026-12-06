@@ -8,6 +8,7 @@ using MongoDB.Driver;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace dndhelper.Repositories
@@ -96,7 +97,7 @@ namespace dndhelper.Repositories
             var options = new FindOneAndUpdateOptions<User>
             {
                 ReturnDocument = ReturnDocument.After,
-                Projection = Builders<User>.Projection.Include(u => u.Username).Include(u => u.CrittersCaught),
+                Projection = CritterScoreProjection,
             };
             var user = await _collection.FindOneAndUpdateAsync<User>(u => u.Id == userId, update, options);
             RemoveFromCache(userId);
@@ -107,6 +108,24 @@ namespace dndhelper.Repositories
 
         public Task LogCritterCatchAsync(CritterCatch entry) => _critterCatches.InsertOneAsync(entry);
 
+        public async Task<Dictionary<string, double?>> GetAverageCritterCatchTimesAsync(string? userId = null)
+        {
+            var f = Builders<CritterCatch>.Filter;
+            var filter = f.Ne(c => c.CatchTimeMs, null);
+            if (userId != null)
+                filter &= f.Eq(c => c.UserId, userId);
+
+            var averages = await _critterCatches.Aggregate()
+                .Match(filter)
+                .Group(c => c.UserId, group => new { UserId = group.Key, Average = group.Average(c => c.CatchTimeMs) })
+                .ToListAsync();
+
+            return averages.ToDictionary(row => row.UserId, row => row.Average);
+        }
+
+        private static readonly ProjectionDefinition<User> CritterScoreProjection = Builders<User>.Projection
+            .Include(u => u.Id).Include(u => u.Username).Include(u => u.CrittersCaught);
+
         public async Task<List<User>> GetCritterCatchersAsync()
         {
             var f = Builders<User>.Filter;
@@ -115,7 +134,7 @@ namespace dndhelper.Repositories
                 & f.Exists(nameof(User.CrittersCaught))
                 & f.Ne(nameof(User.CrittersCaught), new BsonDocument());
             return await _collection.Find(filter)
-                .Project<User>(Builders<User>.Projection.Include(u => u.Username).Include(u => u.CrittersCaught))
+                .Project<User>(CritterScoreProjection)
                 .ToListAsync();
         }
 

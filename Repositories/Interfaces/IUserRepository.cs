@@ -22,5 +22,6 @@ namespace dndhelper.Repositories.Interfaces
         /// <summary>Active users with at least one catch (username + counts only).</summary>
         Task<List<User>> GetCritterCatchersAsync();
         Task LogCritterCatchAsync(CritterCatch entry);
+        Task<Dictionary<string, double?>> GetAverageCritterCatchTimesAsync(string? userId = null);
     }
 }

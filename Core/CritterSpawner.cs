@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Hosting;
 using System;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -13,7 +14,7 @@ namespace dndhelper.Core
         private const int MaxWaitSeconds = 360;
         private const int GoldenOdds = 50;
 
-        private sealed record Spawn(string Id, bool Golden, DateTime ExpiresAt);
+        private sealed record Spawn(string Id, bool Golden, long SpawnTimestamp);
 
         private readonly IHubContext<NotificationHub> _hub;
         private Spawn? _current;
@@ -23,14 +24,17 @@ namespace dndhelper.Core
             _hub = hub;
         }
 
-        public bool TryClaim(string spawnId, bool golden)
+        public int? TryClaim(string spawnId, bool golden)
         {
             var spawn = Volatile.Read(ref _current);
-            return spawn != null
-                && spawn.Id == spawnId
-                && spawn.Golden == golden
-                && spawn.ExpiresAt > DateTime.UtcNow
-                && Interlocked.CompareExchange(ref _current, null, spawn) == spawn;
+            if (spawn == null || spawn.Id != spawnId || spawn.Golden != golden)
+                return null;
+
+            var elapsed = Stopwatch.GetElapsedTime(spawn.SpawnTimestamp);
+            if (elapsed >= Lifetime || Interlocked.CompareExchange(ref _current, null, spawn) != spawn)
+                return null;
+
+            return (int)elapsed.TotalMilliseconds;
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -38,7 +42,7 @@ namespace dndhelper.Core
             while (!stoppingToken.IsCancellationRequested)
             {
                 await Task.Delay(TimeSpan.FromSeconds(Random.Shared.Next(MinWaitSeconds, MaxWaitSeconds)), stoppingToken);
-                var spawn = new Spawn(Guid.NewGuid().ToString("N"), Random.Shared.Next(GoldenOdds) == 0, DateTime.UtcNow + Lifetime);
+                var spawn = new Spawn(Guid.NewGuid().ToString("N"), Random.Shared.Next(GoldenOdds) == 0, Stopwatch.GetTimestamp());
                 Volatile.Write(ref _current, spawn);
                 await _hub.Clients.All.SendAsync("CritterSpawned", spawn.Id, spawn.Golden, stoppingToken);
             }
