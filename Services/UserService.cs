@@ -254,6 +254,9 @@ namespace dndhelper.Services
         private const int MaxClientCatchTimeMs = 30_000;
         private const int ClientTimingAbsoluteToleranceMs = 5;
         private const double ClientTimingRelativeTolerance = 0.05;
+        private const int DecoyClaimsForLockout = 3;
+        private static readonly TimeSpan DecoyClaimWindow = TimeSpan.FromHours(24);
+        private static readonly TimeSpan CritterCatchLockout = TimeSpan.FromHours(4);
 
         public async Task<CritterScoreDto?> RecordCritterCatchAsync(
             string userId, string critter, string spawnId, int? clientCatchTimeMs)
@@ -281,6 +284,9 @@ namespace dndhelper.Services
                 return null;
             }
 
+            if (await IsCritterCatchLockedOutAsync(userId))
+                return null;
+
             var golden = !string.IsNullOrEmpty(critter) && GoldenCritters.Contains(critter);
             if (string.IsNullOrEmpty(critter) || (!golden && !Critters.Contains(critter)))
                 throw CustomExceptions.ThrowArgumentException(_logger, nameof(critter));
@@ -303,6 +309,23 @@ namespace dndhelper.Services
             if (clientCatchTimeMs.HasValue || catchTimeMs < FastCatchThresholdMs)
                 await ReviewCritterCatchTimingAsync(userId, catchTimeMs);
             return ToCritterScore(user, averages.GetValueOrDefault(userId));
+        }
+
+        private async Task<bool> IsCritterCatchLockedOutAsync(string userId)
+        {
+            var now = DateTime.UtcNow;
+            var recentDecoys = await _repository.GetRecentDecoyClaimsAsync(
+                userId, now - DecoyClaimWindow, DecoyClaimsForLockout);
+            if (recentDecoys.Count < DecoyClaimsForLockout)
+                return false;
+
+            var lockoutUntil = recentDecoys[0].CaughtAt.Add(CritterCatchLockout);
+            if (lockoutUntil <= now)
+                return false;
+
+            _logger.Warning("Critter catches blocked for {UserId} until {LockoutUntil:o} after repeated decoy claims",
+                userId, lockoutUntil);
+            return true;
         }
 
         private async Task ReviewCritterCatchTimingAsync(string userId, int catchTimeMs)

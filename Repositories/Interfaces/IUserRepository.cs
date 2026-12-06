@@ -1,5 +1,6 @@
 ﻿using dndhelper.Authentication;
 using dndhelper.Models;
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,6 +25,7 @@ namespace dndhelper.Repositories.Interfaces
         Task<List<User>> GetCritterCatchersAsync();
         Task LogCritterCatchAsync(CritterCatch entry);
         Task<List<CritterCatch>> GetRecentCritterCatchesAsync(string userId, int limit, CancellationToken cancellationToken);
+        Task<List<CritterCatch>> GetRecentDecoyClaimsAsync(string userId, DateTime since, int limit);
         Task<Dictionary<string, double?>> GetAverageCritterCatchTimesAsync(string? userId = null);
     }
 }

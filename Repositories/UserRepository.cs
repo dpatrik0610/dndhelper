@@ -128,6 +128,18 @@ namespace dndhelper.Repositories
                 .ToListAsync(cancellationToken);
         }
 
+        public Task<List<CritterCatch>> GetRecentDecoyClaimsAsync(string userId, DateTime since, int limit)
+        {
+            var filter = Builders<CritterCatch>.Filter.Eq(c => c.UserId, userId)
+                & Builders<CritterCatch>.Filter.Eq(c => c.IsDecoy, true)
+                & Builders<CritterCatch>.Filter.Gte(c => c.CaughtAt, since);
+            return _critterCatches.Find(filter)
+                .SortByDescending(c => c.CaughtAt)
+                .Limit(limit)
+                .Project(c => new CritterCatch { CaughtAt = c.CaughtAt })
+                .ToListAsync();
+        }
+
         public async Task<Dictionary<string, double?>> GetAverageCritterCatchTimesAsync(string? userId = null)
         {
             var f = Builders<CritterCatch>.Filter;
