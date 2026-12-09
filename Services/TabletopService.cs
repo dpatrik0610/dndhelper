@@ -184,6 +184,7 @@ namespace dndhelper.Services
                         Remaining = e.Remaining is int r ? Math.Clamp(r, 1, 999) : null,
                     })
                     .ToList();
+                SyncDownEffect(token);
                 var economy = input.Economy ?? new TurnEconomy();
                 token.Economy = new TurnEconomy
                 {
@@ -865,10 +866,19 @@ namespace dndhelper.Services
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
             token.Effects = (character.Conditions ?? new List<string>())
                 .Where(label => !string.IsNullOrWhiteSpace(label))
+                .Where(label => !string.Equals(label, "Down", StringComparison.OrdinalIgnoreCase))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Take(20)
                 .Select(label => known.TryGetValue(label, out var effect) ? effect : new TableEffect { Label = Text(label, 40, "Effect") })
                 .ToList();
+            SyncDownEffect(token);
+        }
+
+        private static void SyncDownEffect(TableToken token)
+        {
+            token.Effects.RemoveAll(e => string.Equals(e.Label, "Down", StringComparison.OrdinalIgnoreCase));
+            if (token.MaxHp > 0 && token.Hp <= 0)
+                token.Effects.Add(new TableEffect { Label = "Down" });
         }
 
         /// <summary>The token fields that live on the character sheet.</summary>
