@@ -91,6 +91,8 @@ namespace dndhelper.Services
         public static readonly Dictionary<string, long> BombPouchOreCost = new() { ["byeshk"] = 100, ["hizagkuur"] = 100 };
         public const int BombRadius = 7;
         public const int DragonFireballCooldownSeconds = 60;
+        public const int StarfallCooldownSeconds = 90;
+        public const int StarfallRadius = 15;
         private const int BlastResistantOreTier = 8;
         private const int ResistantOreBombHits = 3;
         private const string CrawlingOre = "arandur";
@@ -869,7 +871,7 @@ namespace dndhelper.Services
             return n;
         }
 
-        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, IReadOnlyList<int> mimics, int drank, DateTime now, Random rng, int salamanders = 0, IReadOnlyList<Blast>? blasts = null, int drankGreater = 0, bool wyrm = false, IReadOnlyList<int>? holyTorches = null, IReadOnlyList<Blast>? dragonFireballs = null)
+        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, IReadOnlyList<int> mimics, int drank, DateTime now, Random rng, int salamanders = 0, IReadOnlyList<Blast>? blasts = null, int drankGreater = 0, bool wyrm = false, IReadOnlyList<int>? holyTorches = null, IReadOnlyList<Blast>? dragonFireballs = null, IReadOnlyList<Blast>? starfallMeteors = null)
         {
             var trip = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");
             var st = StatsFor(p.Gear);
@@ -887,6 +889,8 @@ namespace dndhelper.Services
             var pickTier = TierOf(p.Gear, "pickaxe");
             var dragonFireballAccepted = false;
             var requestedDragonFireballs = dragonFireballs ?? Array.Empty<Blast>();
+            var starfallAccepted = false;
+            var requestedStarfallMeteors = starfallMeteors ?? Array.Empty<Blast>();
             if (requestedDragonFireballs.Count == 1)
             {
                 var blast = requestedDragonFireballs[0];
@@ -899,6 +903,18 @@ namespace dndhelper.Services
                 else resync = true;
             }
             else if (requestedDragonFireballs.Count > 1) resync = true;
+            if (requestedStarfallMeteors.Count == 1)
+            {
+                var meteor = requestedStarfallMeteors[0];
+                var playerCell = trip.Pos ?? -1;
+                starfallAccepted = meteor.I >= 0 && meteor.I < m.Length && p.Pet == "fox" && p.Pets.Contains("fox")
+                    && now >= (p.StarfallReadyAt ?? DateTime.MinValue)
+                    && (playerCell < 0 || (Math.Abs(meteor.I % trip.W - playerCell % trip.W) <= 24
+                        && Math.Abs(meteor.I / trip.W - playerCell / trip.W) <= 16));
+                if (starfallAccepted) p.StarfallReadyAt = now.AddSeconds(StarfallCooldownSeconds);
+                else resync = true;
+            }
+            else if (requestedStarfallMeteors.Count > 1) resync = true;
 
             int PlaceTorches(IReadOnlyList<int> placements, List<int> placed, List<int> other, int stock)
             {
@@ -999,6 +1015,21 @@ namespace dndhelper.Services
                             var x = cx + dx;
                             var y = cy + dy;
                             if (dx * dx + dy * dy > BombRadius * BombRadius || x < 0 || x >= trip.W || y < 0 || y * trip.W + x >= m.Length) continue;
+                            var i = y * trip.W + x;
+                            if (m[i] == Stone || OreIndex(m[i]) >= 0) Smash(i);
+                        }
+                }
+                foreach (var meteor in requestedStarfallMeteors)
+                {
+                    if (!starfallAccepted || Math.Clamp(meteor.After, 0, breaks.Count) != at) continue;
+                    var cx = meteor.I % trip.W;
+                    var cy = meteor.I / trip.W;
+                    for (var dy = -StarfallRadius; dy <= StarfallRadius; dy++)
+                        for (var dx = -StarfallRadius; dx <= StarfallRadius; dx++)
+                        {
+                            var x = cx + dx;
+                            var y = cy + dy;
+                            if (dx * dx + dy * dy > StarfallRadius * StarfallRadius || x < 0 || x >= trip.W || y < 0 || y * trip.W + x >= m.Length) continue;
                             var i = y * trip.W + x;
                             if (m[i] == Stone || OreIndex(m[i]) >= 0) Smash(i);
                         }

@@ -25,6 +25,7 @@ namespace dndhelper.Models
         public bool Firebolt { get; set; }
         public bool Fireball { get; set; }
         public DateTime? DragonFireballReadyAt { get; set; }
+        public DateTime? StarfallReadyAt { get; set; }
         public int Potions { get; set; }
         public int GreaterPotions { get; set; }
         public int Revives { get; set; }
