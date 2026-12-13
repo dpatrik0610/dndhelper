@@ -90,6 +90,7 @@ namespace dndhelper.Services
         public const int BombPouchCap = 100;
         public static readonly Dictionary<string, long> BombPouchOreCost = new() { ["byeshk"] = 100, ["hizagkuur"] = 100 };
         public const int BombRadius = 7;
+        public const int DragonFireballCooldownSeconds = 60;
         private const int BlastResistantOreTier = 8;
         private const int ResistantOreBombHits = 3;
         private const string CrawlingOre = "arandur";
@@ -868,7 +869,7 @@ namespace dndhelper.Services
             return n;
         }
 
-        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, IReadOnlyList<int> mimics, int drank, DateTime now, Random rng, int salamanders = 0, IReadOnlyList<Blast>? blasts = null, int drankGreater = 0, bool wyrm = false, IReadOnlyList<int>? holyTorches = null)
+        public static DigOutcome Dig(MiningProfile p, IReadOnlyList<Break> breaks, IReadOnlyList<int> ladders, IReadOnlyList<int> torches, int kills, IReadOnlyList<int> mimics, int drank, DateTime now, Random rng, int salamanders = 0, IReadOnlyList<Blast>? blasts = null, int drankGreater = 0, bool wyrm = false, IReadOnlyList<int>? holyTorches = null, IReadOnlyList<Blast>? dragonFireballs = null)
         {
             var trip = p.Trip ?? throw new InvalidOperationException("You're not in the mine.");
             var st = StatsFor(p.Gear);
@@ -884,6 +885,20 @@ namespace dndhelper.Services
             var resync = false;
             var area = 1.0 + (st.Wide ? 3 : 0) + (st.Vein ? 3 : 0) + (st.ChainCrit ? 1 : 0);
             var pickTier = TierOf(p.Gear, "pickaxe");
+            var dragonFireballAccepted = false;
+            var requestedDragonFireballs = dragonFireballs ?? Array.Empty<Blast>();
+            if (requestedDragonFireballs.Count == 1)
+            {
+                var blast = requestedDragonFireballs[0];
+                var playerCell = trip.Pos ?? -1;
+                dragonFireballAccepted = blast.I >= 0 && blast.I < m.Length && p.Pet == "dragon" && p.Pets.Contains("dragon")
+                    && now >= (p.DragonFireballReadyAt ?? DateTime.MinValue)
+                    && (playerCell < 0 || (Math.Abs(blast.I % trip.W - playerCell % trip.W) <= 24
+                        && Math.Abs(blast.I / trip.W - playerCell / trip.W) <= 16));
+                if (dragonFireballAccepted) p.DragonFireballReadyAt = now.AddSeconds(DragonFireballCooldownSeconds);
+                else resync = true;
+            }
+            else if (requestedDragonFireballs.Count > 1) resync = true;
 
             int PlaceTorches(IReadOnlyList<int> placements, List<int> placed, List<int> other, int stock)
             {
@@ -971,6 +986,21 @@ namespace dndhelper.Services
                                 }
                             }
                             Smash(i);
+                        }
+                }
+                foreach (var blast in requestedDragonFireballs)
+                {
+                    if (!dragonFireballAccepted || Math.Clamp(blast.After, 0, breaks.Count) != at) continue;
+                    var cx = blast.I % trip.W;
+                    var cy = blast.I / trip.W;
+                    for (var dy = -BombRadius; dy <= BombRadius; dy++)
+                        for (var dx = -BombRadius; dx <= BombRadius; dx++)
+                        {
+                            var x = cx + dx;
+                            var y = cy + dy;
+                            if (dx * dx + dy * dy > BombRadius * BombRadius || x < 0 || x >= trip.W || y < 0 || y * trip.W + x >= m.Length) continue;
+                            var i = y * trip.W + x;
+                            if (m[i] == Stone || OreIndex(m[i]) >= 0) Smash(i);
                         }
                 }
                 return true;

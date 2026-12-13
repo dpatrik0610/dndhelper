@@ -24,6 +24,7 @@ namespace dndhelper.Models
         public List<int> Pages { get; set; } = new();
         public bool Firebolt { get; set; }
         public bool Fireball { get; set; }
+        public DateTime? DragonFireballReadyAt { get; set; }
         public int Potions { get; set; }
         public int GreaterPotions { get; set; }
         public int Revives { get; set; }
