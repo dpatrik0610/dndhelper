@@ -610,6 +610,8 @@ namespace dndhelper.Services
                 }
             for (var x = x0 - 1; x <= x0 + LairW; x++)
                 if (m[(y0 + LairH) * W + x] == Open) m[(y0 + LairH) * W + x] = Stone;
+            for (var x = x0 + LairW / 2 - 2; x < x0 + LairW / 2 + 1; x++)
+                m[(y0 + LairH) * W + x] = GildedChest;
             trip.Map = new string(m);
             trip.Wyrm = (y0 + LairH - 1) * W + x0 + LairW / 2 - 2;
             if (trip.Motherlode is { } ml && ml % W >= x0 && ml % W < x0 + LairW && ml / W >= y0 && ml / W < y0 + LairH) trip.Motherlode = null;
